@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meu perfil — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>Meu perfil</h1>
+  <p id="erro" class="erro"></p>
+  <p id="ok" class="ok"></p>
+
+  <form id="form-perfil" class="card">
+    <label for="nome">Nome completo</label>
+    <input id="nome" type="text" required>
+
+    <label for="email">E-mail (não pode ser alterado aqui)</label>
+    <input id="email" type="email" disabled>
+
+    <label for="telefone">Telefone</label>
+    <input id="telefone" type="text">
+
+    <label for="localizacao_texto">Localização (bairro, cidade)</label>
+    <input id="localizacao_texto" type="text">
+
+    <label for="latitude">Latitude</label>
+    <input id="latitude" type="number" step="any">
+
+    <label for="longitude">Longitude</label>
+    <input id="longitude" type="number" step="any">
+
+    <label for="habilidades">Habilidades (uma por linha)</label>
+    <textarea id="habilidades" data-lista="1" rows="4"></textarea>
+
+    <label for="competencias">Competências (uma por linha)</label>
+    <textarea id="competencias" data-lista="1" rows="4"></textarea>
+
+    <label for="recursos">Recursos que você pode oferecer (um por linha)</label>
+    <textarea id="recursos" data-lista="1" rows="4"></textarea>
+
+    <button type="submit">Salvar perfil</button>
+  </form>
+
+  <div class="card">
+    <h2>Classificação CBO das minhas habilidades</h2>
+    <p class="muted">Sugestão automática segundo a Classificação Brasileira de Ocupações (CBO), para futuras análises de match com as habilidades e recursos que os projetos precisam. O match atual continua por texto — a CBO só é guardada para análise futura. Confira cada sugestão e corrija se preciso.</p>
+    <div id="classificacoes-cbo"><p class="muted">Carregando…</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Meus consentimentos</h2>
+    <p class="muted">Você pode alterar cada consentimento a qualquer momento. Revogar o consentimento de localização impede o uso da sua localização no match por distância.</p>
+    <div id="consentimentos"></div>
+  </div>
+
+  <div class="card">
+    <h2>Meus dados (LGPD)</h2>
+    <p class="muted">Você pode exportar todos os seus dados em JSON ou solicitar a exclusão da sua conta. A exclusão anonimiza seus dados (nome passa a "Usuário removido", e-mail, telefone e localização são apagados, habilidades e recursos são limpos) e desativa a conta. Os registros de auditoria são mantidos, por obrigação legal.</p>
+    <button type="button" onclick="exportarDados()">Exportar meus dados (JSON)</button>
+    <button type="button" class="perigo" onclick="excluirConta()">Excluir minha conta</button>
+  </div>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+const ROTULOS = {
+  termo_uso: 'Aceite do Termo de Uso',
+  localizacao: 'Uso da minha localização geográfica',
+  match_automatizado: 'Uso das minhas habilidades e competências para o match automatizado',
+  emails_notificacoes: 'Recebimento de e-mails e notificações',
+  compartilhamento_terceiros: 'Compartilhamento com terceiros',
+};
+
+let eu = null;
+
+async function carregar() {
+  eu = await exigirLogin();
+  if (!eu) return;
+  document.getElementById('nome').value = eu.nome || '';
+  document.getElementById('email').value = eu.email || '';
+  document.getElementById('telefone').value = eu.telefone || '';
+  document.getElementById('localizacao_texto').value = eu.localizacao_texto || '';
+  document.getElementById('latitude').value = eu.latitude ?? '';
+  document.getElementById('longitude').value = eu.longitude ?? '';
+  document.getElementById('habilidades').value = (eu.habilidades || []).join('\n');
+  document.getElementById('competencias').value = (eu.competencias || []).join('\n');
+  document.getElementById('recursos').value = (eu.recursos || []).join('\n');
+  document.getElementById('consentimentos').innerHTML = (eu.consentimentos || []).map((c) =>
+    '<label class="consentimento"><input type="checkbox" data-tipo="' + escapeHtml(c.tipo_consentimento) + '"' +
+    (c.aceito ? ' checked' : '') + ' onchange="alterarConsentimento(this)">' +
+    '<span>' + escapeHtml(ROTULOS[c.tipo_consentimento] || c.tipo_consentimento) +
+    ' <span class="muted">(' + formatarData(c.data_consentimento) + ' · v' + escapeHtml(c.versao_politica) + ')</span></span></label>'
+  ).join('');
+  renderizarCBO(eu.classificacoes || []);
+}
+
+const ROTULO_ORIGEM_CBO = {
+  mapa: 'sugerido pelo mapa',
+  ia: 'sugerido por IA',
+  manual: 'informado por você',
+};
+
+function renderizarCBO(classificacoes) {
+  const el = document.getElementById('classificacoes-cbo');
+  if (!classificacoes.length) {
+    el.innerHTML = '<p class="muted">Nenhuma habilidade ou competência cadastrada ainda. Salve o perfil com habilidades para ver a sugestão de CBO aqui.</p>';
+    return;
+  }
+  el.innerHTML = classificacoes.map((c) => {
+    const codigo = c.cbo_codigo
+      ? 'CBO ' + escapeHtml(c.cbo_codigo) + ' · ' + escapeHtml(c.cbo_titulo || '')
+      : 'sem correspondência na CBO';
+    const origem = c.origem_classificacao
+      ? ' (' + (ROTULO_ORIGEM_CBO[c.origem_classificacao] || c.origem_classificacao) + ')'
+      : '';
+    const confirmado = c.confirmado ? ' ✓ confirmado' : '';
+    return '<p><strong>' + escapeHtml(c.texto_original) + '</strong> <span class="muted">(' +
+      escapeHtml(c.origem_lista === 'competencia' ? 'competência' : 'habilidade') + ')</span><br>' +
+      escapeHtml(codigo) + escapeHtml(origem) + escapeHtml(confirmado) + '<br>' +
+      '<button type="button" class="secundario" onclick="confirmarCBO(' + c.id + ')">Confirmar</button> ' +
+      '<button type="button" class="secundario" onclick="corrigirCBO(' + c.id + ', \'' +
+      escapeHtml(c.cbo_codigo || '') + '\', \'' + escapeHtml(c.cbo_titulo || '') + '\')">Corrigir</button></p>';
+  }).join('');
+}
+
+async function confirmarCBO(id) {
+  mostrarErro('erro', '');
+  try {
+    await api('/users/me/cbo/' + id, { method: 'PUT', body: JSON.stringify({ confirmado: true }) });
+    document.getElementById('ok').textContent = 'Classificação CBO confirmada.';
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function corrigirCBO(id, codigoAtual, tituloAtual) {
+  const codigo = prompt('Código CBO (formato 9999-99, ex.: 7152-10). Deixe em branco para remover:', codigoAtual || '');
+  if (codigo === null) return;
+  let titulo = tituloAtual || '';
+  if (codigo.trim() !== '') {
+    titulo = prompt('Título da ocupação na CBO (ex.: Pedreiro):', tituloAtual || '');
+    if (titulo === null) return;
+  }
+  mostrarErro('erro', '');
+  try {
+    await api('/users/me/cbo/' + id, {
+      method: 'PUT',
+      body: JSON.stringify({ cbo_codigo: codigo.trim(), cbo_titulo: titulo.trim() }),
+    });
+    document.getElementById('ok').textContent = 'Classificação CBO corrigida.';
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function alterarConsentimento(checkbox) {
+  mostrarErro('erro', '');
+  try {
+    await api('/users/me/consentimentos', {
+      method: 'PUT',
+      body: JSON.stringify({ tipo_consentimento: checkbox.dataset.tipo, aceito: checkbox.checked }),
+    });
+    document.getElementById('ok').textContent = 'Consentimento atualizado.';
+  } catch (e) {
+    checkbox.checked = !checkbox.checked;
+    mostrarErro('erro', e.message);
+  }
+}
+
+async function exportarDados() {
+  try {
+    const dados = await api('/lgpd/me/export');
+    const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'meus-dados-prosperidade.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function excluirConta() {
+  if (!confirm('Tem certeza? Sua conta será anonimizada e desativada. Esta ação não pode ser desfeita.')) return;
+  if (!confirm('Confirme novamente: deseja excluir sua conta da Plataforma Prosperidade?')) return;
+  try {
+    await api('/lgpd/me', { method: 'DELETE' });
+    removerToken();
+    alert('Sua conta foi excluída e seus dados foram anonimizados.');
+    window.location.href = '/index.html';
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+document.getElementById('form-perfil').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  mostrarErro('erro', '');
+  document.getElementById('ok').textContent = '';
+  const lat = document.getElementById('latitude').value;
+  const lng = document.getElementById('longitude').value;
+  try {
+    await api('/users/me', {
+      method: 'PUT',
+      body: JSON.stringify({
+        nome: document.getElementById('nome').value.trim(),
+        telefone: document.getElementById('telefone').value.trim(),
+        localizacao_texto: document.getElementById('localizacao_texto').value.trim(),
+        latitude: lat === '' ? null : Number(lat),
+        longitude: lng === '' ? null : Number(lng),
+        habilidades: campoParaLista(document.getElementById('habilidades').value),
+        competencias: campoParaLista(document.getElementById('competencias').value),
+        recursos: campoParaLista(document.getElementById('recursos').value),
+      }),
+    });
+    document.getElementById('ok').textContent = 'Perfil salvo.';
+    carregar();
+  } catch (err) { mostrarErro('erro', err.message); }
+});
+
+carregar();
+</script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Entrar — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>Entrar</h1>
+  <form id="form-login" class="card">
+    <p id="erro" class="erro"></p>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" required>
+    <label for="senha">Senha</label>
+    <input id="senha" type="password" required>
+    <button type="submit">Entrar</button>
+    <p class="muted">Ainda não tem conta? <a href="/cadastro.html">Criar minha conta</a></p>
+  </form>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+document.getElementById('form-login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  mostrarErro('erro', '');
+  try {
+    const { token } = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: document.getElementById('email').value.trim(),
+        senha: document.getElementById('senha').value,
+      }),
+    });
+    guardarToken(token);
+    window.location.href = '/index.html';
+  } catch (err) {
+    mostrarErro('erro', err.message);
+  }
+});
+</script>
+</body>
+</html>

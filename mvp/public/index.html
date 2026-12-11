@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <div id="visitante" style="display:none">
+    <h1>Prosperidade não é excesso. É quando não há falta.</h1>
+    <div class="card">
+      <p>Muitas vezes, os problemas que existem em uma comunidade já têm, muito perto dali, pessoas com habilidades, conhecimentos e recursos que poderiam ajudar a resolvê-los.</p>
+      <p>O que frequentemente falta não é capacidade — é conexão.</p>
+      <p>Esta plataforma aproxima pessoas, projetos e iniciativas que desejam colaborar para melhorar o lugar onde vivem. Cadastre-se, informe suas habilidades e sua localização, e descubra projetos próximos que precisam de você.</p>
+      <p><a class="btn" href="/cadastro.html">Criar minha conta</a>
+      <a class="btn secundario" href="/login.html">Entrar</a></p>
+      <p class="muted">Você também pode <a href="/projetos.html">ver os projetos ativos</a> sem entrar.</p>
+    </div>
+  </div>
+
+  <div id="logado" style="display:none">
+    <h1 id="saudacao">Olá!</h1>
+    <div class="abas">
+      <button type="button" id="aba-recomendados" onclick="mostrarAba('recomendados')">Projetos Recomendados</button>
+      <button type="button" id="aba-meus" onclick="mostrarAba('meus')">Meus Projetos</button>
+    </div>
+    <p id="aviso" class="erro"></p>
+    <div id="conteudo-aba"></div>
+  </div>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+let abaAtual = 'recomendados';
+let eu = null;
+
+async function carregar() {
+  if (!estaLogado()) {
+    document.getElementById('visitante').style.display = 'block';
+    return;
+  }
+  document.getElementById('logado').style.display = 'block';
+  eu = await exigirLogin();
+  if (!eu) return;
+  document.getElementById('saudacao').textContent = 'Olá, ' + eu.nome.split(' ')[0] + '!';
+  // Quem já participa de algum projeto vê primeiro "Meus Projetos".
+  try {
+    const { projetos } = await api('/projects/mine');
+    const participo = projetos.some((p) => p.dono_id !== eu.id);
+    abaAtual = participo ? 'meus' : 'recomendados';
+  } catch (e) { abaAtual = 'recomendados'; }
+  mostrarAba(abaAtual);
+}
+
+function itemProjeto(p, extra) {
+  return '<li><a class="titulo" href="/projeto.html?id=' + p.id + '">' + escapeHtml(p.titulo) + '</a>' +
+    '<p class="muted">' + escapeHtml(p.descricao) + '</p>' +
+    '<p class="muted">' + escapeHtml(p.localizacao_texto || '') + ' · por ' + escapeHtml(p.dono_nome || '') + '</p>' +
+    (extra || '') + '</li>';
+}
+
+async function mostrarAba(aba) {
+  abaAtual = aba;
+  document.getElementById('aba-recomendados').classList.toggle('ativa', aba === 'recomendados');
+  document.getElementById('aba-meus').classList.toggle('ativa', aba === 'meus');
+  const area = document.getElementById('conteudo-aba');
+  const aviso = document.getElementById('aviso');
+  aviso.textContent = '';
+  area.innerHTML = '<p class="muted">Carregando…</p>';
+  try {
+    if (aba === 'recomendados') {
+      const { recomendados } = await api('/projects/recommended');
+      if (!recomendados.length) {
+        area.innerHTML = '<p class="muted">Nenhum projeto recomendado por enquanto. Verifique se o seu perfil tem habilidades e localização informadas.</p>';
+        return;
+      }
+      area.innerHTML = '<ul class="lista">' + recomendados.map((r) =>
+        itemProjeto(r.projeto,
+          '<p><strong>' + escapeHtml(r.motivo) + '</strong> · ' + formatarDistancia(r.distancia_km) + '</p>')
+      ).join('') + '</ul>';
+    } else {
+      const { projetos } = await api('/projects/mine');
+      if (!projetos.length) {
+        area.innerHTML = '<p class="muted">Você ainda não criou nem participa de nenhum projeto. Veja os <a href="#" onclick="mostrarAba(\'recomendados\');return false;">projetos recomendados</a>.</p>';
+        return;
+      }
+      area.innerHTML = '<ul class="lista">' + projetos.map((p) => {
+        const papel = p.dono_id === eu.id ? 'Dono' : ('Participante (' + escapeHtml(p.meu_status_participacao || '') + ')');
+        return itemProjeto(p, '<p class="muted">' + papel + ' · ' + escapeHtml(p.status) + '</p>');
+      }).join('') + '</ul>';
+    }
+  } catch (e) {
+    area.innerHTML = '';
+    aviso.textContent = e.message;
+  }
+}
+
+carregar();
+</script>
+</body>
+</html>

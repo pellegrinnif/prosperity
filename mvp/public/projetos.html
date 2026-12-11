@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Projetos — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>Projetos ativos</h1>
+  <form id="form-busca" class="card">
+    <label for="q">Buscar por título ou descrição</label>
+    <input id="q" type="text" placeholder="Ex.: horta, feijoada, revitalizar">
+    <button type="submit">Buscar</button>
+    <a class="btn secundario" href="/novo-projeto.html">Criar projeto</a>
+  </form>
+  <p id="erro" class="erro"></p>
+  <ul id="lista" class="lista"></ul>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+async function listar(q) {
+  const area = document.getElementById('lista');
+  mostrarErro('erro', '');
+  area.innerHTML = '<p class="muted">Carregando…</p>';
+  try {
+    const caminho = q ? '/projects?q=' + encodeURIComponent(q) : '/projects';
+    const { projetos } = await api(caminho);
+    if (!projetos.length) {
+      area.innerHTML = '<p class="muted">Nenhum projeto encontrado.</p>';
+      return;
+    }
+    area.innerHTML = projetos.map((p) =>
+      '<li><a class="titulo" href="/projeto.html?id=' + p.id + '">' + escapeHtml(p.titulo) + '</a>' +
+      '<p class="muted">' + escapeHtml(p.descricao) + '</p>' +
+      '<p class="muted">' + escapeHtml(p.localizacao_texto || '') + ' · por ' + escapeHtml(p.dono_nome || '') + '</p>' +
+      '<p>' + (p.habilidades_necessarias || []).map((h) => '<span class="tag">' + escapeHtml(h) + '</span>').join('') + '</p>' +
+      '</li>'
+    ).join('');
+  } catch (e) {
+    area.innerHTML = '';
+    mostrarErro('erro', e.message);
+  }
+}
+
+document.getElementById('form-busca').addEventListener('submit', (e) => {
+  e.preventDefault();
+  listar(document.getElementById('q').value.trim());
+});
+
+listar('');
+</script>
+</body>
+</html>

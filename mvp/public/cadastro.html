@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cadastro — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>Criar minha conta</h1>
+
+  <div class="card boas-vindas">
+    <h2>Boas-vindas à Plataforma do Projeto Prosperidade</h2>
+    <p>Antes de começar seu cadastro, queremos compartilhar com você o propósito deste espaço.</p>
+    <p>O Projeto Prosperidade nasceu de uma observação simples: muitas vezes, os problemas que existem em uma comunidade já têm, muito perto dali, pessoas com habilidades, conhecimentos e recursos que poderiam ajudar a resolvê-los.</p>
+    <p>O que frequentemente falta não é capacidade — é conexão.</p>
+    <p>Esta plataforma foi criada justamente para ajudar a aproximar pessoas, projetos e iniciativas que desejam colaborar para melhorar o lugar onde vivem.</p>
+    <p>Aqui, acreditamos que a prosperidade não está apenas em grandes soluções distantes, mas também naquilo que pode surgir quando as pessoas se encontram, cooperam e colocam seus talentos a serviço de algo maior.</p>
+
+    <h3>Por que pedimos algumas informações no seu cadastro?</h3>
+    <p>Para que a plataforma possa funcionar de forma útil e significativa, precisamos conhecer um pouco sobre você.</p>
+    <p>As informações solicitadas têm um objetivo muito específico: ajudar a conectar você a projetos e iniciativas que podem se beneficiar das suas habilidades, interesses ou recursos.</p>
+    <p>Veja como cada informação será utilizada:</p>
+    <p><strong>Suas características e interesses</strong></p>
+    <p>Elas ajudam a compreender como você prefere participar e colaborar.</p>
+    <p><strong>Suas habilidades e competências</strong></p>
+    <p>Muitas iniciativas precisam exatamente de conhecimentos que você já possui — às vezes sem saber que você está por perto.</p>
+    <p><strong>Recursos que você pode oferecer</strong></p>
+    <p>Algumas pessoas podem contribuir com tempo, conhecimento, ferramentas, apoio ou experiência.</p>
+    <p><strong>Sua localização geográfica</strong></p>
+    <p>Este é um dos pontos mais importantes. A plataforma prioriza conectar pessoas e projetos que estejam na mesma região, para facilitar encontros, colaboração e impacto real no território.</p>
+    <p>Em outras palavras: queremos ajudar a aproximar problemas reais de soluções possíveis, no lugar onde a vida acontece.</p>
+
+    <h3>O que acontece depois do seu cadastro</h3>
+    <p>Após completar seu perfil, a plataforma poderá apresentar a você:</p>
+    <ul>
+      <li>projetos próximos da sua região</li>
+      <li>iniciativas que precisam de habilidades que você possui</li>
+      <li>oportunidades de colaboração</li>
+      <li>conexões com pessoas e instituições do seu território</li>
+    </ul>
+    <p>Você decide como e quando participar.</p>
+    <p>Sem pressão. Com propósito.</p>
+  </div>
+
+  <form id="form-cadastro" class="card">
+    <p id="erro" class="erro"></p>
+
+    <label for="nome">Nome completo *</label>
+    <input id="nome" type="text" required>
+
+    <label for="email">E-mail *</label>
+    <input id="email" type="email" required>
+
+    <label for="senha">Senha * (mínimo 6 caracteres)</label>
+    <input id="senha" type="password" required minlength="6">
+
+    <label for="telefone">Telefone (opcional)</label>
+    <input id="telefone" type="text" placeholder="(17) 99999-0000">
+
+    <label for="localizacao_texto">Localização (bairro, cidade)</label>
+    <input id="localizacao_texto" type="text" placeholder="Centro, São José do Rio Preto">
+
+    <label for="latitude">Latitude (opcional — usada para encontrar projetos perto de você)</label>
+    <input id="latitude" type="number" step="any" placeholder="-20.8115">
+
+    <label for="longitude">Longitude (opcional)</label>
+    <input id="longitude" type="number" step="any" placeholder="-49.3755">
+
+    <label for="habilidades">Habilidades (uma por linha ou separadas por vírgula)</label>
+    <textarea id="habilidades" data-lista="1" placeholder="pintor&#10;pedreiro"></textarea>
+
+    <label for="competencias">Competências (uma por linha ou separadas por vírgula)</label>
+    <textarea id="competencias" data-lista="1" placeholder="pintura&#10;alvenaria"></textarea>
+
+    <label for="recursos">Recursos que você pode oferecer (um por linha ou separados por vírgula)</label>
+    <textarea id="recursos" data-lista="1" placeholder="ferramentas&#10;pincéis"></textarea>
+
+    <h3>Consentimentos</h3>
+    <p class="muted">Cada consentimento é independente e pode ser alterado depois, no seu perfil.</p>
+
+    <label class="consentimento">
+      <input type="checkbox" id="c-termo_uso">
+      <span><strong>Aceito o Termo de Uso *</strong> — leia o <a href="/termo-de-uso.html" target="_blank">Termo de Uso</a>. Obrigatório para criar a conta.</span>
+    </label>
+    <label class="consentimento">
+      <input type="checkbox" id="c-localizacao">
+      <span><strong>Uso da minha localização geográfica</strong> — para encontrar projetos próximos de mim (raio de até 1 km).</span>
+    </label>
+    <label class="consentimento">
+      <input type="checkbox" id="c-match_automatizado">
+      <span><strong>Uso das minhas habilidades e competências para o processamento automatizado (match)</strong> — para recomendar projetos que precisam de mim.</span>
+    </label>
+    <label class="consentimento">
+      <input type="checkbox" id="c-emails_notificacoes">
+      <span><strong>Recebimento de e-mails e notificações</strong> — avisos sobre solicitações e novidades dos meus projetos.</span>
+    </label>
+    <label class="consentimento">
+      <input type="checkbox" id="c-compartilhamento_terceiros">
+      <span><strong>Compartilhamento com terceiros</strong> — registrado como consentimento; no MVP não há integração com terceiros.</span>
+    </label>
+    <p class="muted">Ao criar a conta, você também concorda com a <a href="/politica-de-privacidade.html" target="_blank">Política de Privacidade</a>.</p>
+
+    <button type="submit" id="btn-cadastrar" disabled>Criar minha conta</button>
+    <p class="muted">Já tem conta? <a href="/login.html">Entrar</a></p>
+  </form>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+// O botão de cadastro só habilita após o aceite do Termo de Uso.
+const chkTermo = document.getElementById('c-termo_uso');
+const btn = document.getElementById('btn-cadastrar');
+chkTermo.addEventListener('change', () => { btn.disabled = !chkTermo.checked; });
+
+document.getElementById('form-cadastro').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  mostrarErro('erro', '');
+  const lat = document.getElementById('latitude').value;
+  const lng = document.getElementById('longitude').value;
+  try {
+    const { token } = await api('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        nome: document.getElementById('nome').value.trim(),
+        email: document.getElementById('email').value.trim(),
+        senha: document.getElementById('senha').value,
+        telefone: document.getElementById('telefone').value.trim() || undefined,
+        localizacao_texto: document.getElementById('localizacao_texto').value.trim() || undefined,
+        latitude: lat === '' ? undefined : Number(lat),
+        longitude: lng === '' ? undefined : Number(lng),
+        habilidades: campoParaLista(document.getElementById('habilidades').value),
+        competencias: campoParaLista(document.getElementById('competencias').value),
+        recursos: campoParaLista(document.getElementById('recursos').value),
+        consentimentos: {
+          termo_uso: chkTermo.checked,
+          localizacao: document.getElementById('c-localizacao').checked,
+          match_automatizado: document.getElementById('c-match_automatizado').checked,
+          emails_notificacoes: document.getElementById('c-emails_notificacoes').checked,
+          compartilhamento_terceiros: document.getElementById('c-compartilhamento_terceiros').checked,
+        },
+      }),
+    });
+    guardarToken(token);
+    window.location.href = '/index.html';
+  } catch (err) {
+    mostrarErro('erro', err.message);
+  }
+});
+</script>
+</body>
+</html>

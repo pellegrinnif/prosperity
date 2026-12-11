@@ -1,0 +1,93 @@
+// Helpers do frontend da Plataforma Prosperidade (sem build, sem CDN).
+const API = '/api';
+
+// --- Token (localStorage) ---
+function guardarToken(token) { localStorage.setItem('pp_token', token); }
+function lerToken() { return localStorage.getItem('pp_token'); }
+function removerToken() { localStorage.removeItem('pp_token'); }
+function estaLogado() { return !!lerToken(); }
+
+function sair() {
+  removerToken();
+  window.location.href = '/index.html';
+}
+
+// --- Chamadas à API ---
+async function api(caminho, opcoes = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opcoes.headers || {}) };
+  const token = lerToken();
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const res = await fetch(API + caminho, { ...opcoes, headers });
+  let dados = {};
+  try { dados = await res.json(); } catch (e) { /* corpo vazio */ }
+  if (!res.ok) {
+    throw new Error(dados.erro || ('Erro ' + res.status));
+  }
+  return dados;
+}
+
+// --- Utilidades ---
+function escapeHtml(texto) {
+  return String(texto ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function formatarDistancia(km) {
+  if (km === null || km === undefined) return '';
+  if (km < 1) return Math.round(km * 1000) + ' m';
+  return km.toFixed(2).replace('.', ',') + ' km';
+}
+
+function formatarData(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+// Converte o conteúdo de um campo (linhas ou vírgulas) em array.
+function campoParaLista(valor) {
+  return String(valor || '').split(/[,\n;]+/).map((v) => v.trim()).filter(Boolean);
+}
+
+// Exige login: se não estiver logado, volta para a página de login.
+async function exigirLogin() {
+  if (!estaLogado()) {
+    window.location.href = '/login.html';
+    return null;
+  }
+  try {
+    const { usuario } = await api('/users/me');
+    return usuario;
+  } catch (e) {
+    removerToken();
+    window.location.href = '/login.html';
+    return null;
+  }
+}
+
+// Monta o cabeçalho comum (navegação conforme o login).
+function montarCabecalho() {
+  const nav = document.getElementById('nav');
+  if (!nav) return;
+  if (estaLogado()) {
+    nav.innerHTML =
+      '<a href="/index.html">Início</a>' +
+      '<a href="/projetos.html">Projetos</a>' +
+      '<a href="/novo-projeto.html">Criar projeto</a>' +
+      '<a href="/perfil.html">Meu perfil</a>' +
+      '<button type="button" onclick="sair()">Sair</button>';
+  } else {
+    nav.innerHTML =
+      '<a href="/index.html">Início</a>' +
+      '<a href="/projetos.html">Projetos</a>' +
+      '<a href="/login.html">Entrar</a>' +
+      '<a href="/cadastro.html">Cadastrar</a>';
+  }
+}
+
+function mostrarErro(id, mensagem) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = mensagem;
+}
+
+document.addEventListener('DOMContentLoaded', montarCabecalho);

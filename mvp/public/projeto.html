@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Projeto — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <p id="erro" class="erro"></p>
+  <div id="detalhe"></div>
+
+  <div id="area-solicitacoes" class="card" style="display:none">
+    <h2>Solicitações de participação</h2>
+    <div id="solicitacoes"></div>
+  </div>
+
+  <div class="card">
+    <h2>Conquistas</h2>
+    <div id="conquistas"></div>
+    <form id="form-conquista" style="display:none">
+      <label for="nova-conquista">Registrar uma conquista (somente o dono do projeto)</label>
+      <textarea id="nova-conquista" placeholder="Descreva o que foi alcançado…"></textarea>
+      <button type="submit">Registrar conquista</button>
+    </form>
+  </div>
+
+  <div class="card" id="area-chat" style="display:none">
+    <h2>Chat do projeto</h2>
+    <div id="chat" class="chat"></div>
+    <form id="form-chat">
+      <label for="nova-mensagem">Mensagem</label>
+      <input id="nova-mensagem" type="text" placeholder="Escreva sua mensagem…" required>
+      <button type="submit">Enviar</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Denunciar este projeto</h2>
+    <p class="muted">Se este projeto viola as regras da plataforma, você pode denunciá-lo. Evite incluir dados pessoais desnecessários na descrição.</p>
+    <form id="form-denuncia">
+      <label for="denuncia-descricao">Descrição da denúncia *</label>
+      <textarea id="denuncia-descricao" required></textarea>
+      <label class="consentimento">
+        <input type="checkbox" id="denuncia-anonima">
+        <span>Denúncia anônima (neste caso não guardamos quem denunciou nem o IP).</span>
+      </label>
+      <button type="submit">Enviar denúncia</button>
+    </form>
+    <p id="denuncia-ok" class="ok"></p>
+  </div>
+
+  <div id="area-denuncias" class="card" style="display:none">
+    <h2>Denúncias sobre este projeto</h2>
+    <div id="denuncias"></div>
+  </div>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+const id = new URLSearchParams(window.location.search).get('id');
+let eu = null;
+let projeto = null;
+let souDono = false;
+
+async function carregar() {
+  if (!id) { mostrarErro('erro', 'Projeto não informado.'); return; }
+  if (estaLogado()) {
+    try { eu = (await api('/users/me')).usuario; } catch (e) { eu = null; }
+  }
+  try {
+    const dados = await api('/projects/' + id);
+    projeto = dados.projeto;
+    souDono = eu && projeto.dono_id === eu.id;
+    document.title = projeto.titulo + ' — Plataforma Prosperidade';
+
+    const jaParticipa = dados.participantes.some((p) => eu && p.id === eu.id);
+    const jaSolicitou = dados.solicitacoes_pendentes.some((s) => eu && s.usuario_id === eu.id);
+
+    let acoes = '';
+    if (eu && !souDono && !jaParticipa && !jaSolicitou) {
+      acoes = '<button type="button" onclick="solicitar()">Solicitar participação</button>';
+    } else if (jaSolicitou) {
+      acoes = '<p class="muted">Sua solicitação de participação está aguardando aprovação do dono do projeto.</p>';
+    } else if (jaParticipa) {
+      acoes = '<p class="ok">Você participa deste projeto.</p>';
+    } else if (!eu) {
+      acoes = '<p class="muted"><a href="/login.html">Entre</a> para solicitar participação.</p>';
+    }
+    if (souDono) {
+      acoes += ' <button type="button" class="secundario" onclick="encerrar()">Encerrar projeto</button>';
+    }
+
+    document.getElementById('detalhe').innerHTML =
+      '<div class="card"><h1>' + escapeHtml(projeto.titulo) + '</h1>' +
+      '<p>' + escapeHtml(projeto.descricao) + ' ' + botaoOuvir(projeto.titulo + '. ' + projeto.descricao) + '</p>' +
+      '<p class="muted">' + escapeHtml(projeto.localizacao_texto || '') + ' · Status: ' + escapeHtml(projeto.status) + '</p>' +
+      '<p><strong>Dono:</strong> ' + escapeHtml(projeto.dono_nome) + '</p>' +
+      '<p><strong>Habilidades necessárias:</strong> ' + (projeto.habilidades_necessarias || []).map((h) => '<span class="tag">' + escapeHtml(h) + '</span>').join('') + '</p>' +
+      '<p><strong>Recursos necessários:</strong> ' + (projeto.recursos_necessarios || []).map((h) => '<span class="tag">' + escapeHtml(h) + '</span>').join('') + '</p>' +
+      '<h3>Participantes (' + dados.total_participantes + ')</h3>' +
+      (dados.participantes.length
+        ? '<ul class="lista">' + dados.participantes.map((p) =>
+            '<li><strong>' + escapeHtml(p.nome) + '</strong><br><span class="muted">Habilidades: ' + escapeHtml((p.habilidades || []).join(', ') || '—') + '</span></li>').join('') + '</ul>'
+        : '<p class="muted">Ainda não há participantes aprovados.</p>') +
+      acoes + '</div>';
+
+    // Conquistas
+    document.getElementById('conquistas').innerHTML = dados.conquistas.length
+      ? '<ul class="lista">' + dados.conquistas.map((c) =>
+          '<li>' + escapeHtml(c.descricao) + ' ' + botaoOuvir(c.descricao) +
+          '<p class="muted">' + escapeHtml(c.autor_nome) + ' · ' + formatarData(c.data_registro) +
+          (c.data_edicao ? ' · editado em ' + formatarData(c.data_edicao) : '') + '</p>' +
+          (souDono ? '<button type="button" class="secundario" onclick="removerConquista(' + c.id + ')">Remover</button>' : '') +
+          '</li>').join('') + '</ul>'
+      : '<p class="muted">Nenhuma conquista registrada ainda.</p>';
+    if (souDono) document.getElementById('form-conquista').style.display = 'block';
+
+    // Solicitações pendentes (visíveis para o dono)
+    if (souDono && dados.solicitacoes_pendentes.length) {
+      document.getElementById('area-solicitacoes').style.display = 'block';
+      document.getElementById('solicitacoes').innerHTML = '<ul class="lista">' +
+        dados.solicitacoes_pendentes.map((s) =>
+          '<li><strong>' + escapeHtml(s.nome) + '</strong>' +
+          '<p class="muted">Habilidades: ' + escapeHtml((s.habilidades || []).join(', ') || '—') +
+          ' · Recursos: ' + escapeHtml((s.recursos || []).join(', ') || '—') + '</p>' +
+          '<button type="button" onclick="decidir(' + s.id + ', \'approve\')">Aprovar</button> ' +
+          '<button type="button" class="secundario" onclick="decidir(' + s.id + ', \'reject\')">Recusar</button></li>').join('') + '</ul>';
+    }
+
+    // Chat (só dono e participantes aprovados)
+    if (eu && (souDono || jaParticipa)) {
+      document.getElementById('area-chat').style.display = 'block';
+      await carregarChat();
+    }
+
+    // Denúncias (só o dono)
+    if (souDono) {
+      document.getElementById('area-denuncias').style.display = 'block';
+      const { denuncias } = await api('/projects/' + id + '/reports');
+      document.getElementById('denuncias').innerHTML = denuncias.length
+        ? '<ul class="lista">' + denuncias.map((d) =>
+            '<li>' + escapeHtml(d.descricao) +
+            '<p class="muted">' + (d.anonima ? 'Anônima' : 'Por: ' + escapeHtml(d.denunciante_nome || '')) +
+            ' · Status: ' + escapeHtml(d.status) + ' · ' + formatarData(d.data_registro) + '</p></li>').join('') + '</ul>'
+        : '<p class="muted">Nenhuma denúncia sobre este projeto.</p>';
+    }
+  } catch (e) {
+    mostrarErro('erro', e.message);
+  }
+}
+
+async function carregarChat() {
+  try {
+    const { mensagens } = await api('/projects/' + id + '/messages');
+    document.getElementById('chat').innerHTML = mensagens.length
+      ? mensagens.map((m) =>
+          '<p><span class="autor">' + escapeHtml(m.autor_nome) + '</span> ' +
+          '<span class="hora">' + formatarData(m.data_envio) + '</span><br>' +
+          escapeHtml(m.conteudo) +
+          (eu && m.usuario_id === eu.id ? ' <button type="button" class="secundario" onclick="apagarMensagem(' + m.id + ')">Apagar</button>' : '') +
+          '</p>').join('')
+      : '<p class="muted">Nenhuma mensagem ainda.</p>';
+  } catch (e) {
+    document.getElementById('chat').innerHTML = '<p class="erro">' + escapeHtml(e.message) + '</p>';
+  }
+}
+
+async function solicitar() {
+  try {
+    await api('/projects/' + id + '/participate', { method: 'POST', body: '{}' });
+    alert('Solicitação enviada! O dono do projeto vai avaliar.');
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function decidir(participacaoId, acao) {
+  try {
+    await api('/projects/' + id + '/participations/' + participacaoId + '/' + acao, { method: 'POST', body: '{}' });
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function encerrar() {
+  if (!confirm('Encerrar este projeto? Ele deixará de aparecer nas listas de projetos ativos.')) return;
+  try {
+    await api('/projects/' + id, { method: 'DELETE' });
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function removerConquista(conquistaId) {
+  if (!confirm('Remover esta conquista? A remoção fica registrada em log de auditoria.')) return;
+  try {
+    await api('/projects/' + id + '/achievements/' + conquistaId, { method: 'DELETE' });
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function apagarMensagem(mensagemId) {
+  try {
+    await api('/projects/' + id + '/messages/' + mensagemId, { method: 'DELETE' });
+    carregarChat();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+document.getElementById('form-conquista').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const campo = document.getElementById('nova-conquista');
+  try {
+    await api('/projects/' + id + '/achievements', { method: 'POST', body: JSON.stringify({ descricao: campo.value.trim() }) });
+    campo.value = '';
+    carregar();
+  } catch (err) { mostrarErro('erro', err.message); }
+});
+
+document.getElementById('form-chat').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const campo = document.getElementById('nova-mensagem');
+  try {
+    await api('/projects/' + id + '/messages', { method: 'POST', body: JSON.stringify({ conteudo: campo.value.trim() }) });
+    campo.value = '';
+    carregarChat();
+  } catch (err) { mostrarErro('erro', err.message); }
+});
+
+document.getElementById('form-denuncia').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!estaLogado()) { mostrarErro('erro', 'Entre na sua conta para enviar uma denúncia.'); return; }
+  try {
+    await api('/reports', {
+      method: 'POST',
+      body: JSON.stringify({
+        projeto_id: Number(id),
+        descricao: document.getElementById('denuncia-descricao').value.trim(),
+        anonima: document.getElementById('denuncia-anonima').checked,
+      }),
+    });
+    document.getElementById('denuncia-ok').textContent = 'Denúncia enviada. Obrigado.';
+    document.getElementById('denuncia-descricao').value = '';
+  } catch (err) { mostrarErro('erro', err.message); }
+});
+
+carregar();
+</script>
+</body>
+</html>

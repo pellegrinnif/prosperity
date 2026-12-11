@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Criar projeto — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>Criar projeto</h1>
+  <form id="form-projeto" class="card">
+    <p id="erro" class="erro"></p>
+    <label for="titulo">Título *</label>
+    <input id="titulo" type="text" required>
+    <label for="descricao">Descrição *</label>
+    <textarea id="descricao" required></textarea>
+    <label for="localizacao_texto">Localização (bairro, cidade)</label>
+    <input id="localizacao_texto" type="text" placeholder="Centro, São José do Rio Preto">
+    <label for="latitude">Latitude (opcional)</label>
+    <input id="latitude" type="number" step="any" placeholder="-20.8115">
+    <label for="longitude">Longitude (opcional)</label>
+    <input id="longitude" type="number" step="any" placeholder="-49.3755">
+    <label for="habilidades_necessarias">Habilidades necessárias (separadas por vírgula)</label>
+    <textarea id="habilidades_necessarias" data-lista="1" placeholder="pintores, jardineiros, pedreiros"></textarea>
+    <label for="recursos_necessarios">Recursos necessários (separados por vírgula)</label>
+    <textarea id="recursos_necessarios" data-lista="1" placeholder="madeira, tintas, cimento"></textarea>
+    <button type="submit">Criar projeto</button>
+  </form>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script src="/voz.js"></script>
+<script>
+(async () => {
+  await exigirLogin();
+})();
+
+document.getElementById('form-projeto').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  mostrarErro('erro', '');
+  const lat = document.getElementById('latitude').value;
+  const lng = document.getElementById('longitude').value;
+  try {
+    const { projeto } = await api('/projects', {
+      method: 'POST',
+      body: JSON.stringify({
+        titulo: document.getElementById('titulo').value.trim(),
+        descricao: document.getElementById('descricao').value.trim(),
+        localizacao_texto: document.getElementById('localizacao_texto').value.trim() || undefined,
+        latitude: lat === '' ? undefined : Number(lat),
+        longitude: lng === '' ? undefined : Number(lng),
+        habilidades_necessarias: campoParaLista(document.getElementById('habilidades_necessarias').value),
+        recursos_necessarios: campoParaLista(document.getElementById('recursos_necessarios').value),
+      }),
+    });
+    window.location.href = '/projeto.html?id=' + projeto.id;
+  } catch (err) {
+    mostrarErro('erro', err.message);
+  }
+});
+</script>
+</body>
+</html>
