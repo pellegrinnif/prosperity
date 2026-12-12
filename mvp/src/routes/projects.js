@@ -1,13 +1,148 @@
-// Rotas de projetos: lista, match por regra (1 km), criação, detalhe,
-// participação, conquistas, chat e denúncias do projeto.
+// Rotas de projetos: lista, match graduado (1 km), criação (com imagem),
+// detalhe, participação, conquistas, chat e denúncias do projeto.
 const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const multer = require('multer');
 const db = require('../db');
 const { autenticar } = require('../auth');
 const { registrarAuditoria } = require('../audit');
 const { enviarEmail } = require('../mailer');
 const { normalizarLista, parseLista } = require('../utils/normalize');
+const { sincronizarClassificacoesProjeto } = require('../utils/cbo');
+const { sincronizarCategorias } = require('../utils/recursos');
+const { pontuarMatch } = require('../utils/match');
 
 const router = express.Router();
+
+// ---- Imagem do projeto (upload local em uploads/) ----
+// Uma imagem por projeto, JPG/PNG/WebP de até 5 MB, nome de arquivo
+// aleatório. O caminho web ('/uploads/<arquivo>') fica em projetos.imagem_path;
+// sem imagem, a tela mostra a imagem padrão (public/imagem-padrao.svg).
+const PASTA_UPLOADS = path.join(__dirname, '..', '..', 'uploads');
+fs.mkdirSync(PASTA_UPLOADS, { recursive: true });
+const EXTENSOES_IMAGEM = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+
+const uploadImagem = multer({
+  storage: multer.diskStorage({
+    destination: PASTA_UPLOADS,
+    filename: (req, file, cb) => {
+      const nome = crypto.randomBytes(16).toString('hex') + EXTENSOES_IMAGEM[file.mimetype];
+      cb(null, nome);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (EXTENSOES_IMAGEM[file.mimetype]) return cb(null, true);
+    const erro = new Error('A imagem do projeto precisa ser JPG, PNG ou WebP.');
+    erro.status = 400;
+    return cb(erro);
+  },
+}).single('imagem');
+
+// Middleware de upload com mensagens claras em pt-BR. Em requisições que
+// não são multipart (JSON comum), o multer simplesmente passa adiante.
+function receberImagem(req, res, next) {
+  uploadImagem(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ erro: 'A imagem é muito grande. O limite é 5 MB.' });
+    }
+    return res.status(err.status || 400).json({
+      erro: err.message || 'Não consegui receber a imagem. Use um arquivo JPG, PNG ou WebP de até 5 MB.',
+    });
+  });
+}
+
+// Apaga o arquivo de uma imagem anterior (nunca quebra o fluxo).
+function apagarArquivoImagem(imagemPath) {
+  if (!imagemPath) return;
+  const nome = path.basename(String(imagemPath));
+  fs.unlink(path.join(PASTA_UPLOADS, nome), () => {});
+}
+
+// Nos formulários multipart, listas podem vir como JSON ("[\"a\",\"b\"]")
+// ou como texto separado por vírgula/linha. Aceita os dois.
+function parseListaFormulario(valor) {
+  if (typeof valor === 'string' && valor.trim().startsWith('[')) {
+    try { return parseLista(JSON.parse(valor)); } catch (e) { /* cai para o texto */ }
+  }
+  return parseLista(valor);
+}
+
+// Classifica habilidades (CBO) e recursos (categorias) do projeto.
+// Nunca quebra criar/editar projeto (inclusive sem a migração nova).
+async function classificarProjeto(projetoId, hab, rec) {
+  await sincronizarClassificacoesProjeto(db, projetoId, hab);
+  await sincronizarCategorias(db, { projetoId }, rec);
+}
+
+// ---- Mídia do chat (imagem e mensagem de voz gravada) ----
+// PRIVACIDADE: diferente da imagem pública do projeto, a mídia do chat
+// fica em midia-chat/, pasta NUNCA servida estaticamente. O arquivo só é
+// entregue pela rota autenticada GET /:id/messages/:messageId/media,
+// para o dono e os participantes aprovados do projeto.
+// Limites: imagem JPG/PNG/WebP até 5 MB; áudio (webm/ogg/mp4/m4a/mp3,
+// formatos do MediaRecorder do navegador) até 10 MB e 3 minutos.
+const PASTA_MIDIA_CHAT = path.join(__dirname, '..', '..', 'midia-chat');
+fs.mkdirSync(PASTA_MIDIA_CHAT, { recursive: true });
+const TIPOS_MIDIA_CHAT = {
+  'image/jpeg': { tipo: 'imagem', extensao: '.jpg', limite: 5 * 1024 * 1024 },
+  'image/png': { tipo: 'imagem', extensao: '.png', limite: 5 * 1024 * 1024 },
+  'image/webp': { tipo: 'imagem', extensao: '.webp', limite: 5 * 1024 * 1024 },
+  'audio/webm': { tipo: 'audio', extensao: '.webm', limite: 10 * 1024 * 1024 },
+  'audio/ogg': { tipo: 'audio', extensao: '.ogg', limite: 10 * 1024 * 1024 },
+  'audio/mp4': { tipo: 'audio', extensao: '.m4a', limite: 10 * 1024 * 1024 },
+  'audio/x-m4a': { tipo: 'audio', extensao: '.m4a', limite: 10 * 1024 * 1024 },
+  'audio/mpeg': { tipo: 'audio', extensao: '.mp3', limite: 10 * 1024 * 1024 },
+};
+
+const uploadMidiaChat = multer({
+  storage: multer.diskStorage({
+    destination: PASTA_MIDIA_CHAT,
+    filename: (req, file, cb) => {
+      // O MediaRecorder pode mandar o mime com codecs ("audio/webm;codecs=opus").
+      const mimeBase = String(file.mimetype || '').split(';')[0].trim();
+      const nome = crypto.randomBytes(16).toString('hex') + TIPOS_MIDIA_CHAT[mimeBase].extensao;
+      cb(null, nome);
+    },
+  }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const mimeBase = String(file.mimetype || '').split(';')[0].trim();
+    if (TIPOS_MIDIA_CHAT[mimeBase]) return cb(null, true);
+    const erro = new Error('Tipo de arquivo não aceito no chat. Envie uma imagem (JPG, PNG ou WebP) ou uma mensagem de voz gravada aqui.');
+    erro.status = 400;
+    return cb(erro);
+  },
+}).single('arquivo');
+
+function receberMidiaChat(req, res, next) {
+  uploadMidiaChat(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ erro: 'O arquivo é muito grande. Imagem: até 5 MB. Mensagem de voz: até 10 MB e 3 minutos.' });
+    }
+    return res.status(err.status || 400).json({
+      erro: err.message || 'Não consegui receber o arquivo. Tente de novo.',
+    });
+  });
+}
+
+// BIGINT (tamanho_bytes) volta como string do PostgreSQL; entrega número.
+function mensagemPublica(m) {
+  if (m && m.tamanho_bytes !== null && m.tamanho_bytes !== undefined) {
+    m.tamanho_bytes = Number(m.tamanho_bytes);
+  }
+  return m;
+}
+
+function apagarArquivoMidiaChat(arquivoPath) {
+  if (!arquivoPath) return;
+  const nome = path.basename(String(arquivoPath));
+  fs.unlink(path.join(PASTA_MIDIA_CHAT, nome), () => {});
+}
 
 // Fórmula de Haversine em SQL (raio da Terra: 6371 km).
 const HAVERSINE = `(6371 * acos(
@@ -59,12 +194,16 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/projects/recommended — match por regra: habilidade/recurso em
-// comum (colunas *_norm, operador &&) E distância de até 1 km.
+// GET /api/projects/recommended — match graduado (12 dez 2026): projetos
+// ativos a até 1 km, ordenados por score (depois por distância). O score
+// combina CBO (exato > família > subgrupo), palavra-chave e categoria de
+// recurso — ver utils/match.js. Sem as tabelas da migração nova, o match
+// continua funcionando só por palavra-chave (colunas *_norm).
 router.get('/recommended', autenticar, async (req, res) => {
   try {
     const u = await db.query(
-      `SELECT latitude, longitude, habilidades_norm, competencias_norm, recursos_norm
+      `SELECT latitude, longitude, habilidades, competencias, recursos,
+              habilidades_norm, competencias_norm, recursos_norm
        FROM usuarios WHERE id = $1`,
       [req.usuarioId]
     );
@@ -86,7 +225,7 @@ router.get('/recommended', autenticar, async (req, res) => {
       });
     }
 
-    const meusItens = [...usuario.habilidades_norm, ...usuario.recursos_norm];
+    // Candidatos: ativos, de outra pessoa, sem participação minha, a até 1 km.
     const r = await db.query(
       `SELECT p.*, u.nome AS dono_nome,
               ${HAVERSINE} AS distancia_km
@@ -98,34 +237,104 @@ router.get('/recommended', autenticar, async (req, res) => {
            WHERE pa.projeto_id = p.id AND pa.usuario_id = $3
              AND pa.status IN ('pendente','aprovado')
          )
-         AND (p.habilidades_necessarias_norm && $4::text[]
-              OR p.recursos_necessarios_norm && $4::text[])
          AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
          AND ${HAVERSINE} <= 1
        ORDER BY distancia_km ASC`,
-      [usuario.latitude, usuario.longitude, req.usuarioId, meusItens]
+      [usuario.latitude, usuario.longitude, req.usuarioId]
     );
+    const candidatos = r.rows;
+    if (candidatos.length === 0) return res.json({ recomendados: [] });
+    const idsCandidatos = candidatos.map((p) => p.id);
 
-    const recomendados = r.rows.map((p) => {
-      const emComum = [];
-      const habComum = (p.habilidades_necessarias_norm || []).filter((h) =>
-        (usuario.habilidades_norm || []).includes(h));
-      const recComum = (p.recursos_necessarios_norm || []).filter((x) =>
-        (usuario.recursos_norm || []).includes(x));
-      // Mostra os nomes originais correspondentes, quando possível.
-      const nomesHab = (p.habilidades_necessarias || []).filter((_, i) =>
-        habComum.includes((p.habilidades_necessarias_norm || [])[i]));
-      const nomesRec = (p.recursos_necessarios || []).filter((_, i) =>
-        recComum.includes((p.recursos_necessarios_norm || [])[i]));
-      emComum.push(...nomesHab, ...nomesRec);
-      const distancia = Number(p.distancia_km);
-      return {
-        projeto: p,
-        distancia_km: Number(distancia.toFixed(2)),
-        motivo: `Este projeto foi recomendado porque corresponde às habilidades: ${emComum.join(', ')}`,
-        itens_em_comum: emComum,
-      };
-    });
+    // Itens classificados (CBO/categorias). Se a migração nova ainda não
+    // rodou, usa as listas *_norm das próprias tabelas (match por palavra).
+    let minhasHabilidades = null;
+    let meusRecursos = null;
+    let habPorProjeto = new Map();
+    let recPorProjeto = new Map();
+    try {
+      const [minhasClass, minhasCat, classProjetos, catProjetos] = await Promise.all([
+        db.query(
+          `SELECT texto_original, texto_norm, cbo_codigo, cbo_titulo
+           FROM classificacoes_cbo WHERE usuario_id = $1`,
+          [req.usuarioId]
+        ),
+        db.query(
+          `SELECT texto_original, texto_norm, categoria
+           FROM categorias_recursos WHERE usuario_id = $1`,
+          [req.usuarioId]
+        ),
+        db.query(
+          `SELECT projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo
+           FROM classificacoes_cbo_projeto WHERE projeto_id = ANY($1::int[])`,
+          [idsCandidatos]
+        ),
+        db.query(
+          `SELECT projeto_id, texto_original, texto_norm, categoria
+           FROM categorias_recursos WHERE projeto_id = ANY($1::int[])`,
+          [idsCandidatos]
+        ),
+      ]);
+      minhasHabilidades = minhasClass.rows;
+      meusRecursos = minhasCat.rows;
+      for (const linha of classProjetos.rows) {
+        if (!habPorProjeto.has(linha.projeto_id)) habPorProjeto.set(linha.projeto_id, []);
+        habPorProjeto.get(linha.projeto_id).push(linha);
+      }
+      for (const linha of catProjetos.rows) {
+        if (!recPorProjeto.has(linha.projeto_id)) recPorProjeto.set(linha.projeto_id, []);
+        recPorProjeto.get(linha.projeto_id).push(linha);
+      }
+    } catch (e) {
+      minhasHabilidades = null; // migração nova ainda não aplicada
+    }
+
+    // Sem classificações gravadas (migração pendente ou perfil antigo sem
+    // salvamento recente), monta os itens a partir das listas do cadastro.
+    if (!minhasHabilidades || minhasHabilidades.length === 0) {
+      const textos = [...(usuario.habilidades || []), ...(usuario.competencias || [])];
+      const normas = [...(usuario.habilidades_norm || []), ...(usuario.competencias_norm || [])];
+      minhasHabilidades = textos.map((texto, i) => ({
+        texto_original: texto, texto_norm: normas[i] || null, cbo_codigo: null,
+      }));
+    }
+    if (!meusRecursos || meusRecursos.length === 0) {
+      meusRecursos = (usuario.recursos || []).map((texto, i) => ({
+        texto_original: texto, texto_norm: (usuario.recursos_norm || [])[i] || null, categoria: null,
+      }));
+    }
+
+    const recomendados = candidatos
+      .map((p) => {
+        const habProjeto = habPorProjeto.get(p.id) && habPorProjeto.get(p.id).length
+          ? habPorProjeto.get(p.id)
+          : (p.habilidades_necessarias || []).map((texto, i) => ({
+              texto_original: texto,
+              texto_norm: (p.habilidades_necessarias_norm || [])[i] || null,
+              cbo_codigo: null,
+            }));
+        const recProjeto = recPorProjeto.get(p.id) && recPorProjeto.get(p.id).length
+          ? recPorProjeto.get(p.id)
+          : (p.recursos_necessarios || []).map((texto, i) => ({
+              texto_original: texto,
+              texto_norm: (p.recursos_necessarios_norm || [])[i] || null,
+              categoria: null,
+            }));
+        const { score, motivo, itens_em_comum } = pontuarMatch(
+          { habilidades: minhasHabilidades, recursos: meusRecursos },
+          { habilidades: habProjeto, recursos: recProjeto }
+        );
+        const distancia = Number(p.distancia_km);
+        return {
+          projeto: p,
+          distancia_km: Number(distancia.toFixed(2)),
+          score,
+          motivo,
+          itens_em_comum,
+        };
+      })
+      .filter((r) => r.score > 0)
+      .sort((a, b) => b.score - a.score || a.distancia_km - b.distancia_km);
     return res.json({ recomendados });
   } catch (err) {
     console.error('[projects recommended]', err.message);
@@ -153,30 +362,56 @@ router.get('/mine', autenticar, async (req, res) => {
 });
 
 // POST /api/projects — cria um projeto; o dono é o usuário logado.
-router.post('/', autenticar, async (req, res) => {
+// Aceita JSON ou multipart/form-data com o campo de arquivo "imagem"
+// (JPG/PNG/WebP até 5 MB). Nos dois casos classifica habilidades (CBO) e
+// recursos (categorias) para o match graduado.
+router.post('/', autenticar, receberImagem, async (req, res) => {
   const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios } = req.body || {};
   if (!titulo || !descricao) {
+    if (req.file) apagarArquivoImagem(req.file.filename);
     return res.status(400).json({ erro: 'Título e descrição são obrigatórios.' });
   }
+  const imagemPath = req.file ? '/uploads/' + req.file.filename : null;
   try {
-    const hab = parseLista(habilidades_necessarias);
-    const rec = parseLista(recursos_necessarios);
-    const r = await db.query(
-      `INSERT INTO projetos
-         (titulo, descricao, dono_id, localizacao_texto, latitude, longitude,
-          habilidades_necessarias, recursos_necessarios,
-          habilidades_necessarias_norm, recursos_necessarios_norm)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [
-        titulo, descricao, req.usuarioId,
-        localizacao_texto || null,
-        latitude === undefined || latitude === null || latitude === '' ? null : Number(latitude),
-        longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
-        hab, rec, normalizarLista(hab), normalizarLista(rec),
-      ]
-    );
-    return res.status(201).json({ projeto: r.rows[0] });
+    const hab = parseListaFormulario(habilidades_necessarias);
+    const rec = parseListaFormulario(recursos_necessarios);
+    const valores = [
+      titulo, descricao, req.usuarioId,
+      localizacao_texto || null,
+      latitude === undefined || latitude === null || latitude === '' ? null : Number(latitude),
+      longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
+      hab, rec, normalizarLista(hab), normalizarLista(rec),
+    ];
+    let projeto;
+    try {
+      const r = await db.query(
+        `INSERT INTO projetos
+           (titulo, descricao, dono_id, localizacao_texto, latitude, longitude,
+            habilidades_necessarias, recursos_necessarios,
+            habilidades_necessarias_norm, recursos_necessarios_norm, imagem_path)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [...valores, imagemPath]
+      );
+      projeto = r.rows[0];
+    } catch (err) {
+      // Coluna imagem_path ainda não existe (migração nova não aplicada):
+      // cria o projeto sem imagem em vez de falhar.
+      if (err.code !== '42703') throw err;
+      apagarArquivoImagem(imagemPath);
+      const r = await db.query(
+        `INSERT INTO projetos
+           (titulo, descricao, dono_id, localizacao_texto, latitude, longitude,
+            habilidades_necessarias, recursos_necessarios,
+            habilidades_necessarias_norm, recursos_necessarios_norm)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        valores
+      );
+      projeto = r.rows[0];
+    }
+    await classificarProjeto(projeto.id, hab, rec);
+    return res.status(201).json({ projeto });
   } catch (err) {
+    apagarArquivoImagem(imagemPath);
     console.error('[projects create]', err.message);
     return res.status(500).json({ erro: 'Erro ao criar o projeto.' });
   }
@@ -225,8 +460,29 @@ router.get('/:id', async (req, res) => {
         ehDono ? [req.params.id] : [req.params.id, solicitanteId]
       );
     }
+    // Classificações CBO/categorias do projeto (se a migração nova rodou).
+    let classificacoesProjeto = [];
+    let categoriasProjeto = [];
+    try {
+      const [cp, cat] = await Promise.all([
+        db.query(
+          `SELECT texto_original, cbo_codigo, cbo_titulo, origem_classificacao
+           FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
+          [req.params.id]
+        ),
+        db.query(
+          `SELECT texto_original, categoria, origem
+           FROM categorias_recursos WHERE projeto_id = $1 ORDER BY texto_original`,
+          [req.params.id]
+        ),
+      ]);
+      classificacoesProjeto = cp.rows;
+      categoriasProjeto = cat.rows;
+    } catch (e) { /* migração nova ainda não aplicada */ }
     return res.json({
       projeto,
+      classificacoes_cbo: classificacoesProjeto,
+      categorias_recursos: categoriasProjeto,
       participantes: participantes.rows,
       total_participantes: participantes.rows.length,
       conquistas: conquistas.rows,
@@ -238,36 +494,68 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// PUT /api/projects/:id — só o dono edita (recalcula *_norm).
-router.put('/:id', autenticar, async (req, res) => {
+// PUT /api/projects/:id — só o dono edita (recalcula *_norm e reclassifica).
+// Aceita JSON ou multipart com "imagem" (troca a imagem, apagando a
+// anterior) e o campo imagem_remover=true (remove a imagem atual).
+router.put('/:id', autenticar, receberImagem, async (req, res) => {
   try {
     const projeto = await buscarProjeto(req.params.id);
-    if (!projeto) return res.status(404).json({ erro: 'Projeto não encontrado.' });
+    if (!projeto) {
+      if (req.file) apagarArquivoImagem(req.file.filename);
+      return res.status(404).json({ erro: 'Projeto não encontrado.' });
+    }
     if (projeto.dono_id !== req.usuarioId) {
+      if (req.file) apagarArquivoImagem(req.file.filename);
       return res.status(403).json({ erro: 'Somente o dono do projeto pode editá-lo.' });
     }
-    const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios } = req.body || {};
-    const hab = habilidades_necessarias === undefined ? projeto.habilidades_necessarias : parseLista(habilidades_necessarias);
-    const rec = recursos_necessarios === undefined ? projeto.recursos_necessarios : parseLista(recursos_necessarios);
-    const r = await db.query(
-      `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
-         latitude = $4, longitude = $5,
-         habilidades_necessarias = $6, recursos_necessarios = $7,
-         habilidades_necessarias_norm = $8, recursos_necessarios_norm = $9,
-         atualizado_em = now()
-       WHERE id = $10 RETURNING *`,
-      [
-        titulo !== undefined ? titulo : projeto.titulo,
-        descricao !== undefined ? descricao : projeto.descricao,
-        localizacao_texto !== undefined ? localizacao_texto : projeto.localizacao_texto,
-        latitude === undefined ? projeto.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
-        longitude === undefined ? projeto.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
-        hab, rec, normalizarLista(hab), normalizarLista(rec),
-        req.params.id,
-      ]
-    );
-    return res.json({ projeto: r.rows[0] });
+    const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, imagem_remover } = req.body || {};
+    const hab = habilidades_necessarias === undefined ? projeto.habilidades_necessarias : parseListaFormulario(habilidades_necessarias);
+    const rec = recursos_necessarios === undefined ? projeto.recursos_necessarios : parseListaFormulario(recursos_necessarios);
+    const removerImagem = imagem_remover === true || imagem_remover === 'true';
+    const novaImagem = req.file ? '/uploads/' + req.file.filename : null;
+    const imagemFinal = novaImagem || (removerImagem ? null : projeto.imagem_path || null);
+    const valores = [
+      titulo !== undefined ? titulo : projeto.titulo,
+      descricao !== undefined ? descricao : projeto.descricao,
+      localizacao_texto !== undefined ? localizacao_texto : projeto.localizacao_texto,
+      latitude === undefined ? projeto.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
+      longitude === undefined ? projeto.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
+      hab, rec, normalizarLista(hab), normalizarLista(rec),
+    ];
+    let atualizado;
+    try {
+      const r = await db.query(
+        `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
+           latitude = $4, longitude = $5,
+           habilidades_necessarias = $6, recursos_necessarios = $7,
+           habilidades_necessarias_norm = $8, recursos_necessarios_norm = $9,
+           imagem_path = $10, atualizado_em = now()
+         WHERE id = $11 RETURNING *`,
+        [...valores, imagemFinal, req.params.id]
+      );
+      atualizado = r.rows[0];
+    } catch (err) {
+      if (err.code !== '42703') throw err; // sem a coluna imagem_path ainda
+      apagarArquivoImagem(novaImagem);
+      const r = await db.query(
+        `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
+           latitude = $4, longitude = $5,
+           habilidades_necessarias = $6, recursos_necessarios = $7,
+           habilidades_necessarias_norm = $8, recursos_necessarios_norm = $9,
+           atualizado_em = now()
+         WHERE id = $10 RETURNING *`,
+        [...valores, req.params.id]
+      );
+      atualizado = r.rows[0];
+    }
+    // Imagem trocada ou removida: apaga o arquivo anterior.
+    if ((novaImagem || removerImagem) && projeto.imagem_path && projeto.imagem_path !== imagemFinal) {
+      apagarArquivoImagem(projeto.imagem_path);
+    }
+    await classificarProjeto(atualizado.id, hab, rec);
+    return res.json({ projeto: atualizado });
   } catch (err) {
+    if (req.file) apagarArquivoImagem(req.file.filename);
     console.error('[projects update]', err.message);
     return res.status(500).json({ erro: 'Erro ao atualizar o projeto.' });
   }
@@ -472,7 +760,7 @@ router.get('/:id/messages', autenticar, async (req, res) => {
        ORDER BY m.data_envio ASC`,
       [req.params.id]
     );
-    return res.json({ mensagens: r.rows });
+    return res.json({ mensagens: r.rows.map(mensagemPublica) });
   } catch (err) {
     console.error('[messages list]', err.message);
     return res.status(500).json({ erro: 'Erro ao listar as mensagens.' });
@@ -480,41 +768,148 @@ router.get('/:id/messages', autenticar, async (req, res) => {
 });
 
 // POST /api/projects/:id/messages — só dono e participantes aprovados.
-router.post('/:id/messages', autenticar, async (req, res) => {
-  const { conteudo } = req.body || {};
-  if (!conteudo || !String(conteudo).trim()) {
-    return res.status(400).json({ erro: 'A mensagem não pode estar vazia.' });
-  }
+// Texto (JSON { conteudo }) ou mídia (multipart com o campo de arquivo
+// "arquivo": imagem ou mensagem de voz; "conteudo" vira legenda opcional
+// e "duracao_seg" guarda a duração do áudio, até 3 minutos).
+router.post('/:id/messages', autenticar, receberMidiaChat, async (req, res) => {
+  const { conteudo, duracao_seg } = req.body || {};
+  const arquivo = req.file || null;
+  const mimeBase = arquivo ? String(arquivo.mimetype || '').split(';')[0].trim() : null;
+  const infoTipo = arquivo ? TIPOS_MIDIA_CHAT[mimeBase] : null;
   try {
+    if (!arquivo && (!conteudo || !String(conteudo).trim())) {
+      return res.status(400).json({ erro: 'A mensagem não pode estar vazia.' });
+    }
+    if (arquivo && arquivo.size > infoTipo.limite) {
+      apagarArquivoMidiaChat(arquivo.filename);
+      return res.status(400).json({
+        erro: infoTipo.tipo === 'imagem'
+          ? 'A imagem é muito grande. O limite é 5 MB.'
+          : 'A mensagem de voz é muito grande. O limite é 10 MB e 3 minutos.',
+      });
+    }
+    let duracao = null;
+    if (arquivo && infoTipo.tipo === 'audio' && duracao_seg !== undefined && duracao_seg !== '') {
+      duracao = Math.round(Number(duracao_seg));
+      if (!Number.isFinite(duracao) || duracao < 0 || duracao > 180) {
+        apagarArquivoMidiaChat(arquivo.filename);
+        return res.status(400).json({ erro: 'A mensagem de voz pode ter no máximo 3 minutos.' });
+      }
+    }
     const projeto = await buscarProjeto(req.params.id);
-    if (!projeto) return res.status(404).json({ erro: 'Projeto não encontrado.' });
+    if (!projeto) {
+      if (arquivo) apagarArquivoMidiaChat(arquivo.filename);
+      return res.status(404).json({ erro: 'Projeto não encontrado.' });
+    }
     if (!(await ehParticipanteOuDono(req.params.id, req.usuarioId))) {
+      if (arquivo) apagarArquivoMidiaChat(arquivo.filename);
       return res.status(403).json({ erro: 'Somente o dono e os participantes do projeto podem escrever no chat.' });
     }
-    const r = await db.query(
-      `INSERT INTO chat_mensagens (projeto_id, usuario_id, conteudo, tipo_midia)
-       VALUES ($1,$2,$3,'texto') RETURNING *`,
-      [req.params.id, req.usuarioId, conteudo]
-    );
-    return res.status(201).json({ mensagem: r.rows[0] });
+    let mensagem;
+    try {
+      const r = await db.query(
+        `INSERT INTO chat_mensagens
+           (projeto_id, usuario_id, conteudo, tipo_midia, arquivo_path, mime, tamanho_bytes, duracao_seg)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [
+          req.params.id, req.usuarioId,
+          conteudo ? String(conteudo).trim() : '',
+          arquivo ? infoTipo.tipo : 'texto',
+          arquivo ? arquivo.filename : null,
+          arquivo ? mimeBase : null,
+          arquivo ? arquivo.size : null,
+          duracao,
+        ]
+      );
+      mensagem = r.rows[0];
+    } catch (err) {
+      // Colunas de mídia ainda não existem (migração nova não aplicada):
+      // mensagem de texto continua funcionando; mídia avisa com clareza.
+      if (err.code !== '42703') throw err;
+      if (arquivo) {
+        apagarArquivoMidiaChat(arquivo.filename);
+        return res.status(503).json({ erro: 'A mídia no chat ainda não está ativada neste servidor (falta rodar a migração do banco). A mensagem de texto continua funcionando.' });
+      }
+      const r = await db.query(
+        `INSERT INTO chat_mensagens (projeto_id, usuario_id, conteudo, tipo_midia)
+         VALUES ($1,$2,$3,'texto') RETURNING *`,
+        [req.params.id, req.usuarioId, String(conteudo).trim()]
+      );
+      mensagem = r.rows[0];
+    }
+    return res.status(201).json({ mensagem: mensagemPublica(mensagem) });
   } catch (err) {
+    if (arquivo) apagarArquivoMidiaChat(arquivo.filename);
     console.error('[messages create]', err.message);
     return res.status(500).json({ erro: 'Erro ao enviar a mensagem.' });
   }
 });
 
-// DELETE /api/projects/:id/messages/:messageId — só o autor (soft delete).
+// GET /api/projects/:id/messages/:messageId/media — entrega o arquivo de
+// uma mensagem de mídia SOMENTE para o dono e participantes aprovados.
+// A mídia do chat nunca é pública: sem login, 401; sem participar, 403;
+// mensagem inexistente, apagada ou sem arquivo, 404.
+router.get('/:id/messages/:messageId/media', autenticar, async (req, res) => {
+  try {
+    const projeto = await buscarProjeto(req.params.id);
+    if (!projeto) return res.status(404).json({ erro: 'Projeto não encontrado.' });
+    if (!(await ehParticipanteOuDono(req.params.id, req.usuarioId))) {
+      return res.status(403).json({ erro: 'Somente o dono e os participantes do projeto podem ver a mídia do chat.' });
+    }
+    let mensagem;
+    try {
+      const r = await db.query(
+        `SELECT arquivo_path, mime FROM chat_mensagens
+         WHERE id = $1 AND projeto_id = $2 AND data_exclusao IS NULL`,
+        [req.params.messageId, req.params.id]
+      );
+      mensagem = r.rows[0];
+    } catch (err) {
+      if (err.code === '42703') return res.status(404).json({ erro: 'Mídia não encontrada.' });
+      throw err;
+    }
+    if (!mensagem || !mensagem.arquivo_path) {
+      return res.status(404).json({ erro: 'Mídia não encontrada.' });
+    }
+    const caminho = path.join(PASTA_MIDIA_CHAT, path.basename(mensagem.arquivo_path));
+    if (!fs.existsSync(caminho)) {
+      return res.status(404).json({ erro: 'Mídia não encontrada.' });
+    }
+    res.setHeader('Content-Type', mensagem.mime || 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.sendFile(caminho);
+  } catch (err) {
+    console.error('[messages media]', err.message);
+    return res.status(500).json({ erro: 'Erro ao buscar a mídia.' });
+  }
+});
+
+// DELETE /api/projects/:id/messages/:messageId — só o autor (soft delete;
+// o arquivo de mídia, se houver, é apagado do disco).
 router.delete('/:id/messages/:messageId', autenticar, async (req, res) => {
   try {
-    const r = await db.query(
-      `UPDATE chat_mensagens SET data_exclusao = now()
-       WHERE id = $1 AND projeto_id = $2 AND usuario_id = $3 AND data_exclusao IS NULL
-       RETURNING id`,
-      [req.params.messageId, req.params.id, req.usuarioId]
-    );
+    let r;
+    try {
+      r = await db.query(
+        `UPDATE chat_mensagens SET data_exclusao = now()
+         WHERE id = $1 AND projeto_id = $2 AND usuario_id = $3 AND data_exclusao IS NULL
+         RETURNING id, arquivo_path`,
+        [req.params.messageId, req.params.id, req.usuarioId]
+      );
+    } catch (err) {
+      if (err.code !== '42703') throw err; // migração nova ainda não aplicada
+      r = await db.query(
+        `UPDATE chat_mensagens SET data_exclusao = now()
+         WHERE id = $1 AND projeto_id = $2 AND usuario_id = $3 AND data_exclusao IS NULL
+         RETURNING id`,
+        [req.params.messageId, req.params.id, req.usuarioId]
+      );
+    }
     if (r.rows.length === 0) {
       return res.status(404).json({ erro: 'Mensagem não encontrada ou você não é o autor.' });
     }
+    apagarArquivoMidiaChat(r.rows[0].arquivo_path);
     return res.json({ ok: true });
   } catch (err) {
     console.error('[messages delete]', err.message);

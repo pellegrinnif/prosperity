@@ -37,11 +37,8 @@
     <label for="longitude">Longitude</label>
     <input id="longitude" type="number" step="any">
 
-    <label for="habilidades">Habilidades (uma por linha)</label>
+    <label for="habilidades">O que você sabe e gosta de fazer (um item por linha)</label>
     <textarea id="habilidades" data-lista="1" rows="4"></textarea>
-
-    <label for="competencias">Competências (uma por linha)</label>
-    <textarea id="competencias" data-lista="1" rows="4"></textarea>
 
     <label for="recursos">Recursos que você pode oferecer (um por linha)</label>
     <textarea id="recursos" data-lista="1" rows="4"></textarea>
@@ -51,7 +48,7 @@
 
   <div class="card">
     <h2>Classificação CBO das minhas habilidades</h2>
-    <p class="muted">Sugestão automática segundo a Classificação Brasileira de Ocupações (CBO), para futuras análises de match com as habilidades e recursos que os projetos precisam. O match atual continua por texto — a CBO só é guardada para análise futura. Confira cada sugestão e corrija se preciso.</p>
+    <p class="muted">Sugestão automática segundo a Classificação Brasileira de Ocupações (CBO). O código ajuda a plataforma a recomendar projetos que precisam de você: código igual ao do projeto vale mais, família parecida também conta, e habilidade sem código continua valendo pela palavra. Confira cada sugestão e corrija se preciso.</p>
     <div id="classificacoes-cbo"><p class="muted">Carregando…</p></div>
   </div>
 
@@ -71,6 +68,7 @@
 <footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
+<script src="/extracao.js"></script>
 <script>
 const ROTULOS = {
   termo_uso: 'Aceite do Termo de Uso',
@@ -92,7 +90,6 @@ async function carregar() {
   document.getElementById('latitude').value = eu.latitude ?? '';
   document.getElementById('longitude').value = eu.longitude ?? '';
   document.getElementById('habilidades').value = (eu.habilidades || []).join('\n');
-  document.getElementById('competencias').value = (eu.competencias || []).join('\n');
   document.getElementById('recursos').value = (eu.recursos || []).join('\n');
   document.getElementById('consentimentos').innerHTML = (eu.consentimentos || []).map((c) =>
     '<label class="consentimento"><input type="checkbox" data-tipo="' + escapeHtml(c.tipo_consentimento) + '"' +
@@ -112,7 +109,7 @@ const ROTULO_ORIGEM_CBO = {
 function renderizarCBO(classificacoes) {
   const el = document.getElementById('classificacoes-cbo');
   if (!classificacoes.length) {
-    el.innerHTML = '<p class="muted">Nenhuma habilidade ou competência cadastrada ainda. Salve o perfil com habilidades para ver a sugestão de CBO aqui.</p>';
+    el.innerHTML = '<p class="muted">Nenhuma habilidade cadastrada ainda. Salve o perfil com o que você sabe fazer para ver a sugestão de CBO aqui.</p>';
     return;
   }
   el.innerHTML = classificacoes.map((c) => {
@@ -123,8 +120,7 @@ function renderizarCBO(classificacoes) {
       ? ' (' + (ROTULO_ORIGEM_CBO[c.origem_classificacao] || c.origem_classificacao) + ')'
       : '';
     const confirmado = c.confirmado ? ' ✓ confirmado' : '';
-    return '<p><strong>' + escapeHtml(c.texto_original) + '</strong> <span class="muted">(' +
-      escapeHtml(c.origem_lista === 'competencia' ? 'competência' : 'habilidade') + ')</span><br>' +
+    return '<p><strong>' + escapeHtml(c.texto_original) + '</strong><br>' +
       escapeHtml(codigo) + escapeHtml(origem) + escapeHtml(confirmado) + '<br>' +
       '<button type="button" class="secundario" onclick="confirmarCBO(' + c.id + ')">Confirmar</button> ' +
       '<button type="button" class="secundario" onclick="corrigirCBO(' + c.id + ', \'' +
@@ -213,7 +209,6 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
         latitude: lat === '' ? null : Number(lat),
         longitude: lng === '' ? null : Number(lng),
         habilidades: campoParaLista(document.getElementById('habilidades').value),
-        competencias: campoParaLista(document.getElementById('competencias').value),
         recursos: campoParaLista(document.getElementById('recursos').value),
       }),
     });
@@ -221,6 +216,9 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
     carregar();
   } catch (err) { mostrarErro('erro', err.message); }
 });
+
+ativarExtracao({ campoListaId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
+ativarExtracao({ campoListaId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
 
 carregar();
 </script>

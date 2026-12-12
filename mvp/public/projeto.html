@@ -17,6 +17,18 @@
   <p id="erro" class="erro"></p>
   <div id="detalhe"></div>
 
+  <div id="area-imagem" class="card" style="display:none">
+    <h2>Imagem do projeto</h2>
+    <p class="muted">Você é o dono deste projeto e pode trocar ou remover a imagem (JPG, PNG ou WebP, até 5 MB).</p>
+    <label for="nova-imagem">Nova imagem</label>
+    <input id="nova-imagem" type="file" accept="image/jpeg,image/png,image/webp">
+    <div>
+      <button type="button" onclick="trocarImagem()">Trocar imagem</button>
+      <button type="button" class="secundario" onclick="removerImagem()">Remover imagem</button>
+    </div>
+    <p id="imagem-ok" class="ok"></p>
+  </div>
+
   <div id="area-solicitacoes" class="card" style="display:none">
     <h2>Solicitações de participação</h2>
     <div id="solicitacoes"></div>
@@ -37,8 +49,16 @@
     <div id="chat" class="chat"></div>
     <form id="form-chat">
       <label for="nova-mensagem">Mensagem</label>
-      <input id="nova-mensagem" type="text" placeholder="Escreva sua mensagem…" required>
-      <button type="submit">Enviar</button>
+      <input id="nova-mensagem" type="text" placeholder="Escreva sua mensagem…">
+      <div class="chat-acoes">
+        <button type="submit">Enviar</button>
+        <button type="button" class="secundario" id="btn-foto">📷 Enviar foto</button>
+        <input id="arquivo-foto" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">
+        <button type="button" class="secundario" id="btn-gravar">🎙 Gravar voz</button>
+      </div>
+      <p class="muted">Você pode escrever, ditar o texto, enviar uma foto ou gravar uma mensagem de voz (até 3 minutos). Só quem participa do projeto vê a conversa.</p>
+      <div id="anexo-pendente" class="anexo-pendente" style="display:none"></div>
+      <p id="gravando" class="erro" style="display:none" aria-live="polite"></p>
     </form>
   </div>
 
@@ -100,7 +120,8 @@ async function carregar() {
     }
 
     document.getElementById('detalhe').innerHTML =
-      '<div class="card"><h1>' + escapeHtml(projeto.titulo) + '</h1>' +
+      '<div class="card">' + imgProjeto(projeto, 'img-projeto img-projeto-detalhe') +
+      '<h1>' + escapeHtml(projeto.titulo) + '</h1>' +
       '<p>' + escapeHtml(projeto.descricao) + ' ' + botaoOuvir(projeto.titulo + '. ' + projeto.descricao) + '</p>' +
       '<p class="muted">' + escapeHtml(projeto.localizacao_texto || '') + ' · Status: ' + escapeHtml(projeto.status) + '</p>' +
       '<p><strong>Dono:</strong> ' + escapeHtml(projeto.dono_nome) + '</p>' +
@@ -123,6 +144,9 @@ async function carregar() {
           '</li>').join('') + '</ul>'
       : '<p class="muted">Nenhuma conquista registrada ainda.</p>';
     if (souDono) document.getElementById('form-conquista').style.display = 'block';
+
+    // Trocar/remover imagem (só o dono)
+    if (souDono) document.getElementById('area-imagem').style.display = 'block';
 
     // Solicitações pendentes (visíveis para o dono)
     if (souDono && dados.solicitacoes_pendentes.length) {
@@ -158,20 +182,85 @@ async function carregar() {
   }
 }
 
+function formatarDuracao(seg) {
+  if (seg === null || seg === undefined) return '';
+  const m = Math.floor(seg / 60);
+  const s = String(seg % 60).padStart(2, '0');
+  return m + ':' + s;
+}
+
+// A mídia do chat é privada: busca o arquivo com o token e mostra via
+// URL temporária do navegador (nunca por endereço público).
+async function carregarMidiaChat() {
+  const elementos = document.querySelectorAll('[data-midia-mensagem]');
+  for (const el of elementos) {
+    try {
+      const res = await fetch('/api/projects/' + id + '/messages/' + el.dataset.midiaMensagem + '/media', {
+        headers: { Authorization: 'Bearer ' + lerToken() },
+      });
+      if (!res.ok) throw new Error('sem acesso');
+      const url = URL.createObjectURL(await res.blob());
+      el.src = url;
+      if (el.tagName === 'IMG') {
+        el.style.cursor = 'zoom-in';
+        el.title = 'Toque para ampliar';
+        el.onclick = () => window.open(url, '_blank');
+      }
+    } catch (e) {
+      el.outerHTML = '<span class="muted">[mídia indisponível]</span>';
+    }
+  }
+}
+
+function htmlMensagem(m) {
+  let corpo = '';
+  if (m.tipo_midia === 'imagem' && m.arquivo_path) {
+    corpo += '<img class="chat-imagem" data-midia-mensagem="' + m.id + '" alt="Foto enviada por ' + escapeHtml(m.autor_nome) + '">';
+  } else if (m.tipo_midia === 'audio' && m.arquivo_path) {
+    corpo += '<audio controls preload="metadata" data-midia-mensagem="' + m.id + '"></audio>' +
+      (m.duracao_seg ? ' <span class="muted">🎙 ' + formatarDuracao(m.duracao_seg) + '</span>' : '');
+  } else if (m.tipo_midia && m.tipo_midia !== 'texto') {
+    corpo += '<span class="muted">[mídia removida]</span>';
+  }
+  if (m.conteudo) corpo += (corpo ? '<br>' : '') + escapeHtml(m.conteudo);
+  return '<p><span class="autor">' + escapeHtml(m.autor_nome) + '</span> ' +
+    '<span class="hora">' + formatarData(m.data_envio) + '</span><br>' +
+    corpo +
+    (eu && m.usuario_id === eu.id ? ' <button type="button" class="secundario" onclick="apagarMensagem(' + m.id + ')">Apagar</button>' : '') +
+    '</p>';
+}
+
 async function carregarChat() {
   try {
     const { mensagens } = await api('/projects/' + id + '/messages');
     document.getElementById('chat').innerHTML = mensagens.length
-      ? mensagens.map((m) =>
-          '<p><span class="autor">' + escapeHtml(m.autor_nome) + '</span> ' +
-          '<span class="hora">' + formatarData(m.data_envio) + '</span><br>' +
-          escapeHtml(m.conteudo) +
-          (eu && m.usuario_id === eu.id ? ' <button type="button" class="secundario" onclick="apagarMensagem(' + m.id + ')">Apagar</button>' : '') +
-          '</p>').join('')
+      ? mensagens.map(htmlMensagem).join('')
       : '<p class="muted">Nenhuma mensagem ainda.</p>';
+    carregarMidiaChat();
   } catch (e) {
     document.getElementById('chat').innerHTML = '<p class="erro">' + escapeHtml(e.message) + '</p>';
   }
+}
+
+async function trocarImagem() {
+  const arquivo = document.getElementById('nova-imagem').files[0];
+  if (!arquivo) { mostrarErro('erro', 'Escolha uma imagem primeiro.'); return; }
+  const dados = new FormData();
+  dados.append('imagem', arquivo);
+  try {
+    await api('/projects/' + id, { method: 'PUT', body: dados });
+    document.getElementById('imagem-ok').textContent = 'Imagem atualizada.';
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function removerImagem() {
+  if (!confirm('Remover a imagem do projeto? Será mostrada a imagem padrão.')) return;
+  try {
+    await api('/projects/' + id, { method: 'PUT', body: JSON.stringify({ imagem_remover: true }) });
+    document.getElementById('imagem-ok').textContent = 'Imagem removida.';
+    carregar();
+  } catch (e) { mostrarErro('erro', e.message); }
 }
 
 async function solicitar() {
@@ -222,9 +311,156 @@ document.getElementById('form-conquista').addEventListener('submit', async (e) =
   } catch (err) { mostrarErro('erro', err.message); }
 });
 
+// --- Foto e voz no chat ---
+let anexoPendente = null; // { arquivo: Blob, tipo: 'imagem'|'audio', duracaoSeg?: number, urlPrevia?: string }
+
+function mostrarAnexoPendente() {
+  const area = document.getElementById('anexo-pendente');
+  if (!anexoPendente) { area.style.display = 'none'; area.innerHTML = ''; return; }
+  area.style.display = 'block';
+  area.innerHTML =
+    (anexoPendente.tipo === 'imagem'
+      ? '<img class="previa-imagem" src="' + anexoPendente.urlPrevia + '" alt="Prévia da foto a enviar">'
+      : '<audio controls src="' + anexoPendente.urlPrevia + '"></audio>' +
+        ' <span class="muted">🎙 ' + formatarDuracao(anexoPendente.duracaoSeg) + '</span>') +
+    '<div><button type="button" onclick="enviarAnexo()">Enviar ' + (anexoPendente.tipo === 'imagem' ? 'foto' : 'mensagem de voz') + '</button> ' +
+    '<button type="button" class="secundario" onclick="cancelarAnexo()">Cancelar</button></div>' +
+    '<p class="muted">Se quiser, escreva uma legenda no campo de mensagem antes de enviar.</p>';
+}
+
+function cancelarAnexo() {
+  if (anexoPendente && anexoPendente.urlPrevia) URL.revokeObjectURL(anexoPendente.urlPrevia);
+  anexoPendente = null;
+  mostrarAnexoPendente();
+}
+
+async function enviarAnexo() {
+  if (!anexoPendente) return;
+  const campo = document.getElementById('nova-mensagem');
+  const dados = new FormData();
+  dados.append('arquivo', anexoPendente.arquivo, anexoPendente.nomeArquivo || 'arquivo');
+  if (campo.value.trim()) dados.append('conteudo', campo.value.trim());
+  if (anexoPendente.tipo === 'audio' && anexoPendente.duracaoSeg) {
+    dados.append('duracao_seg', String(anexoPendente.duracaoSeg));
+  }
+  try {
+    await api('/projects/' + id + '/messages', { method: 'POST', body: dados });
+    campo.value = '';
+    cancelarAnexo();
+    carregarChat();
+  } catch (err) { mostrarErro('erro', err.message); }
+}
+
+// Reduz a foto no navegador (lado maior até 1600px) para economizar
+// espaço e dados; se algo falhar, envia o arquivo original.
+async function reduzirImagem(arquivo) {
+  try {
+    const bitmap = await createImageBitmap(arquivo);
+    const maiorLado = Math.max(bitmap.width, bitmap.height);
+    if (maiorLado <= 1600 && arquivo.size <= 1024 * 1024) return arquivo;
+    const escala = Math.min(1, 1600 / maiorLado);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * escala);
+    canvas.height = Math.round(bitmap.height * escala);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    return blob || arquivo;
+  } catch (e) {
+    return arquivo;
+  }
+}
+
+document.getElementById('btn-foto').addEventListener('click', () => {
+  document.getElementById('arquivo-foto').click();
+});
+document.getElementById('arquivo-foto').addEventListener('change', async (e) => {
+  const arquivo = e.target.files[0];
+  e.target.value = '';
+  if (!arquivo) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(arquivo.type)) {
+    mostrarErro('erro', 'A foto precisa ser JPG, PNG ou WebP.');
+    return;
+  }
+  const reduzida = await reduzirImagem(arquivo);
+  if (reduzida.size > 5 * 1024 * 1024) {
+    mostrarErro('erro', 'A foto é muito grande. O limite é 5 MB.');
+    return;
+  }
+  cancelarAnexo();
+  anexoPendente = {
+    arquivo: reduzida,
+    tipo: 'imagem',
+    nomeArquivo: reduzida.type === 'image/jpeg' ? 'foto.jpg' : arquivo.name,
+    urlPrevia: URL.createObjectURL(reduzida),
+  };
+  mostrarAnexoPendente();
+});
+
+// Gravação de voz com MediaRecorder (até 3 minutos).
+let gravador = null;
+let pedacosAudio = [];
+let inicioGravacao = 0;
+let temporizadorGravacao = null;
+
+function pararTemporizador() {
+  if (temporizadorGravacao) { clearInterval(temporizadorGravacao); temporizadorGravacao = null; }
+  document.getElementById('gravando').style.display = 'none';
+  document.getElementById('btn-gravar').textContent = '🎙 Gravar voz';
+}
+
+document.getElementById('btn-gravar').addEventListener('click', async () => {
+  if (gravador && gravador.state === 'recording') { gravador.stop(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    alert('Este navegador não permite gravar mensagem de voz. Você pode escrever ou ditar o texto normalmente.');
+    return;
+  }
+  let fluxo;
+  try {
+    fluxo = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    alert('Permissão de microfone negada. Libere o microfone no navegador para gravar sua voz.');
+    return;
+  }
+  pedacosAudio = [];
+  gravador = new MediaRecorder(fluxo);
+  inicioGravacao = Date.now();
+  gravador.ondataavailable = (ev) => { if (ev.data && ev.data.size) pedacosAudio.push(ev.data); };
+  gravador.onstop = () => {
+    fluxo.getTracks().forEach((t) => t.stop());
+    pararTemporizador();
+    const duracaoSeg = Math.max(1, Math.round((Date.now() - inicioGravacao) / 1000));
+    const tipoMime = (gravador.mimeType || 'audio/webm').split(';')[0];
+    const blob = new Blob(pedacosAudio, { type: tipoMime });
+    if (blob.size > 10 * 1024 * 1024) {
+      mostrarErro('erro', 'A mensagem de voz ficou muito grande. O limite é 10 MB e 3 minutos.');
+      return;
+    }
+    cancelarAnexo();
+    anexoPendente = {
+      arquivo: blob,
+      tipo: 'audio',
+      duracaoSeg,
+      nomeArquivo: tipoMime === 'audio/mp4' ? 'voz.m4a' : 'voz.webm',
+      urlPrevia: URL.createObjectURL(blob),
+    };
+    mostrarAnexoPendente();
+  };
+  gravador.start();
+  document.getElementById('btn-gravar').textContent = '⏹ Parar de gravar';
+  const aviso = document.getElementById('gravando');
+  aviso.style.display = 'block';
+  temporizadorGravacao = setInterval(() => {
+    const segundos = Math.floor((Date.now() - inicioGravacao) / 1000);
+    aviso.textContent = '🔴 Gravando… ' + formatarDuracao(segundos) + ' (máximo 3:00). Toque em "Parar de gravar" quando terminar.';
+    if (segundos >= 180 && gravador && gravador.state === 'recording') gravador.stop();
+  }, 500);
+});
+
 document.getElementById('form-chat').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (anexoPendente) { enviarAnexo(); return; }
   const campo = document.getElementById('nova-mensagem');
+  if (!campo.value.trim()) return;
   try {
     await api('/projects/' + id + '/messages', { method: 'POST', body: JSON.stringify({ conteudo: campo.value.trim() }) });
     campo.value = '';

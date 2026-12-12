@@ -3,12 +3,13 @@ const express = require('express');
 const db = require('../db');
 const { autenticar } = require('../auth');
 const { registrarAuditoria } = require('../audit');
-const { normalizarLista, parseLista } = require('../utils/normalize');
+const { normalizar, normalizarLista, parseLista } = require('../utils/normalize');
 const {
   listarClassificacoes,
   sincronizarClassificacoes,
   confirmarOuCorrigir,
 } = require('../utils/cbo');
+const { sincronizarCategorias, listarCategorias } = require('../utils/recursos');
 
 const router = express.Router();
 
@@ -19,6 +20,32 @@ const TIPOS_CONSENTIMENTO = [
   'emails_notificacoes',
   'compartilhamento_terceiros',
 ];
+
+// Junta duas listas de itens sem duplicar (comparação normalizada).
+// Habilidades e competências viraram um campo único (12 dez 2026).
+function juntarListas(...listas) {
+  const vistos = new Set();
+  const saida = [];
+  for (const lista of listas) {
+    for (const item of Array.isArray(lista) ? lista : []) {
+      const texto = String(item).trim();
+      if (!texto) continue;
+      const norm = normalizar(texto);
+      if (!norm || vistos.has(norm)) continue;
+      vistos.add(norm);
+      saida.push(texto);
+    }
+  }
+  return saida;
+}
+
+// Aplica o campo único numa linha de usuário vinda do banco: junta
+// competencias em habilidades e devolve competencias vazia (compatibilidade).
+function aplicarCampoUnico(usuario) {
+  usuario.habilidades = juntarListas(usuario.habilidades, usuario.competencias);
+  usuario.competencias = [];
+  return usuario;
+}
 
 async function buscarConsentimentos(usuarioId) {
   const r = await db.query(
@@ -38,7 +65,7 @@ router.get('/me', autenticar, async (req, res) => {
       [req.usuarioId]
     );
     if (r.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
-    const usuario = r.rows[0];
+    const usuario = aplicarCampoUnico(r.rows[0]);
     usuario.consentimentos = await buscarConsentimentos(req.usuarioId);
     // Classificações CBO (tabela criada pela migração db/migration-cbo.sql;
     // se a migração ainda não rodou, devolve lista vazia sem quebrar o perfil).
@@ -46,6 +73,12 @@ router.get('/me', autenticar, async (req, res) => {
       usuario.classificacoes = await listarClassificacoes(db, req.usuarioId);
     } catch (e) {
       usuario.classificacoes = [];
+    }
+    // Categorias dos recursos (se a migração nova já rodou).
+    try {
+      usuario.categorias_recursos = await listarCategorias(db, { usuarioId: req.usuarioId });
+    } catch (e) {
+      usuario.categorias_recursos = [];
     }
     return res.json({ usuario });
   } catch (err) {
@@ -62,8 +95,17 @@ router.put('/me', autenticar, async (req, res) => {
     if (atual.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
     const u = atual.rows[0];
 
-    const hab = habilidades === undefined ? u.habilidades : parseLista(habilidades);
-    const comp = competencias === undefined ? u.competencias : parseLista(competencias);
+    // Campo único: se o cliente mandar habilidades e/ou competencias, os
+    // dois são juntados (sem duplicar) e gravados em `habilidades`;
+    // `competencias` é gravada vazia. Se nenhum dos dois vier, mantém a
+    // lista atual já juntada.
+    const hab = (habilidades === undefined && competencias === undefined)
+      ? juntarListas(u.habilidades, u.competencias)
+      : juntarListas(
+          habilidades === undefined ? [] : parseLista(habilidades),
+          competencias === undefined ? [] : parseLista(competencias)
+        );
+    const comp = [];
     const rec = recursos === undefined ? u.recursos : parseLista(recursos);
 
     const r = await db.query(
@@ -87,11 +129,13 @@ router.put('/me', autenticar, async (req, res) => {
         req.usuarioId,
       ]
     );
-    const usuario = r.rows[0];
+    const usuario = aplicarCampoUnico(r.rows[0]);
     usuario.consentimentos = await buscarConsentimentos(req.usuarioId);
-    // Classifica as habilidades/competências pela CBO (mapa curado + gancho
-    // de IA em segundo plano). Nunca quebra o salvamento do perfil.
-    usuario.classificacoes = await sincronizarClassificacoes(db, req.usuarioId, hab, comp);
+    // Classifica as habilidades pela CBO e os recursos por categoria
+    // (mapa/dicionário + gancho de IA em segundo plano). Nunca quebra o
+    // salvamento do perfil.
+    usuario.classificacoes = await sincronizarClassificacoes(db, req.usuarioId, hab);
+    usuario.categorias_recursos = await sincronizarCategorias(db, { usuarioId: req.usuarioId }, rec);
     return res.json({ usuario });
   } catch (err) {
     console.error('[users/me PUT]', err.message);

@@ -40,7 +40,8 @@ async function listar(q) {
       return;
     }
     area.innerHTML = projetos.map((p) =>
-      '<li><a class="titulo" href="/projeto.html?id=' + p.id + '">' + escapeHtml(p.titulo) + '</a>' +
+      '<li>' + imgProjeto(p) +
+      '<a class="titulo" href="/projeto.html?id=' + p.id + '">' + escapeHtml(p.titulo) + '</a>' +
       '<p class="muted">' + escapeHtml(p.descricao) + '</p>' +
       '<p class="muted">' + escapeHtml(p.localizacao_texto || '') + ' · por ' + escapeHtml(p.dono_nome || '') + '</p>' +
       '<p>' + (p.habilidades_necessarias || []).map((h) => '<span class="tag">' + escapeHtml(h) + '</span>').join('') + '</p>' +

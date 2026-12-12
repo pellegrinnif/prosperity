@@ -1,8 +1,8 @@
 # MVP — Plataforma Prosperidade
 
-Reconstrução do MVP da Plataforma Prosperidade: conecta pessoas, habilidades e projetos na mesma região (raio de até 1 km), com match por regra (sem IA), chat de texto, conquistas, denúncias e o básico da LGPD — tudo em português.
+Reconstrução do MVP da Plataforma Prosperidade: conecta pessoas, habilidades e projetos na mesma região (raio de até 1 km), com match graduado (código CBO, categorias de recursos e palavra-chave), imagem do projeto, extração de itens de texto livre/fala, chat com texto, foto e mensagem de voz, conquistas, denúncias e o básico da LGPD — tudo em português. A IA é opcional (chave gratuita); sem ela, tudo funciona pelo caminho determinístico.
 
-> **Verificado em 10 dez 2026:** o schema e o seed foram executados em PostgreSQL 17 nesta VM e o smoke test das rotas passou (cadastro, login, recomendados com match por regra e raio de 1 km, criar projeto, solicitar/aprovar participação, chat, conquistas, denúncia anônima, exportação LGPD, revogação de consentimento e exclusão com anonimização). Na máquina do Fernando (Ubuntu 20.04, PostgreSQL 14+) basta repetir o passo a passo abaixo — o SQL usa apenas recursos presentes do PostgreSQL 14 em diante.
+> **Verificado em 12 dez 2026:** instalação do zero (schema + seed + migration-cbo + migration-extracao-match, esta última rodada duas vezes para provar a idempotência) em PostgreSQL 16 e smoke test com **49 verificações** passando: cadastro com campo único, extração sem chave de IA (autenticada e anônima), recomendados com match graduado e motivo, criar projeto com imagem (upload real, troca e remoção), foto e voz no chat com privacidade (não participante recebe 403, sem login 401), rejeições de tipo/tamanho/duração, exportação LGPD com os dados novos e exclusão de conta apagando os arquivos de mídia do disco. O que **não** foi verificado: o caminho com IA real (não havia chave na VM de teste) e a interface de chips/gravação de voz num navegador real — testar no Chrome do Dell. Na máquina do Fernando (Ubuntu 20.04, PostgreSQL 14+) basta repetir o passo a passo abaixo — o SQL usa apenas recursos presentes do PostgreSQL 14 em diante.
 
 ## Usuários de exemplo (seed)
 
@@ -48,6 +48,18 @@ cd ~/workspace/projeto-prosperidade/plataforma/mvp   # ou o caminho onde está o
 psql -d prosperidade -f db/schema.sql
 psql -d prosperidade -f db/seed.sql
 psql -d prosperidade -f db/migration-cbo.sql   # classificações CBO (pode rodar mais de uma vez)
+psql -d prosperidade -f db/migration-extracao-match.sql   # imagem, campo único, extração/match e mídia no chat (idempotente)
+```
+
+**Atualizando uma instalação que já existe** (ex.: o Dell, depois de um `git pull`): rode só a migração nova e reinicie o servidor — ela funde competências em habilidades, classifica os projetos e recursos já cadastrados e cria as colunas de mídia do chat, sem apagar nada:
+
+```bash
+cd ~/Projetos/prosperity && git pull
+cd mvp
+npm install   # traz a dependência nova (multer, para upload)
+psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-extracao-match.sql
+# pare o servidor com Ctrl+C e suba de novo:
+npm run dev
 ```
 
 ### 4. Configurar as variáveis de ambiente
@@ -67,7 +79,7 @@ PORT=3000
 
 SMTP é opcional: sem ele, os e-mails de notificação são apenas registrados no log do servidor e o fluxo continua normalmente.
 
-`GEMINI_API_KEY` é opcional: sem ela, a classificação CBO usa só o mapa curado; com ela (chave gratuita do Google AI Studio), a IA sugere códigos para as habilidades sem correspondência no mapa. Sem chave ou com falha na chamada, nada quebra — o item fica sem classificação. Veja "Classificação CBO das habilidades" abaixo.
+`GEMINI_API_KEY` é opcional: sem ela, a classificação CBO usa só o mapa curado, a extração de texto livre usa o separador determinístico e as categorias de recursos vêm do dicionário de palavras-chave; com ela (chave gratuita do Google AI Studio), a IA sugere códigos para as habilidades sem correspondência no mapa, extrai os itens do texto livre e classifica os recursos que o dicionário não reconheceu. Sem chave ou com falha na chamada, nada quebra. Veja "Classificação CBO das habilidades" e "Extração de texto livre e match graduado" abaixo.
 
 ### 5. Instalar as dependências e rodar
 
@@ -94,7 +106,7 @@ Guarde o token do login numa variável:
 # Cadastro (termo_uso=true é obrigatório; sem ele, o cadastro é recusado com 400)
 curl -s -X POST http://localhost:3000/api/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"nome":"Teste Silva","email":"teste@exemplo.org","senha":"senha123","localizacao_texto":"Centro, São José do Rio Preto","latitude":-20.8115,"longitude":-49.3755,"habilidades":["pintor"],"competencias":["pintura"],"recursos":["pincéis"],"consentimentos":{"termo_uso":true,"localizacao":true,"match_automatizado":true,"emails_notificacoes":true,"compartilhamento_terceiros":false}}'
+  -d '{"nome":"Teste Silva","email":"teste@exemplo.org","senha":"senha123","localizacao_texto":"Centro, São José do Rio Preto","latitude":-20.8115,"longitude":-49.3755,"habilidades":["pintor","pintura"],"recursos":["pincéis"],"consentimentos":{"termo_uso":true,"localizacao":true,"match_automatizado":true,"emails_notificacoes":true,"compartilhamento_terceiros":false}}'
 
 # Login com o usuário de exemplo Fernando
 TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
@@ -102,16 +114,37 @@ TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
   -d '{"email":"fernando@projetoprosperidade.org","senha":"prosperidade123"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
 echo $TOKEN
 
-# Projetos recomendados (Fernando deve ver o projeto 123, a menos de 1 km, com o motivo "pintor, pedreiro")
+# Projetos recomendados (match graduado: score + motivo legível; Fernando casa com o 123 por CBO exato)
+# Extrair itens de texto livre (sem chave de IA, usa o fallback determinístico)
+curl -s -X POST http://localhost:3000/api/extrair \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"texto":"precisamos de pedreiros, pintores e alguém de bordado","tipo":"habilidades"}'
+curl -s -X POST http://localhost:3000/api/extrair \
+  -H 'Content-Type: application/json' \
+  -d '{"texto":"tenho tintas, madeira e uma caminhonete","tipo":"recursos"}'
 curl -s http://localhost:3000/api/projects/recommended -H "Authorization: Bearer $TOKEN"
 
 # Lista pública de projetos
 curl -s "http://localhost:3000/api/projects?q=horta"
 
-# Criar um projeto
+# Criar um projeto (JSON, sem imagem)
 curl -s -X POST http://localhost:3000/api/projects \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"titulo":"mutirão de pintura da praça","descricao":"Pintar os bancos e o coreto da praça do bairro","localizacao_texto":"Centro, São José do Rio Preto","latitude":-20.8118,"longitude":-49.3758,"habilidades_necessarias":["pintores"],"recursos_necessarios":["tintas"]}'
+
+# Criar um projeto com imagem (multipart; JPG/PNG/WebP até 5 MB)
+curl -s -X POST http://localhost:3000/api/projects \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'titulo=mutirão com foto' -F 'descricao=Projeto com imagem' \
+  -F 'habilidades_necessarias=["pintores"]' -F 'recursos_necessarios=["tintas"]' \
+  -F 'imagem=@foto.jpg;type=image/jpeg'
+
+# Trocar a imagem (só o dono) / remover a imagem
+curl -s -X PUT http://localhost:3000/api/projects/123 \
+  -H "Authorization: Bearer $TOKEN" -F 'imagem=@outra.jpg;type=image/jpeg'
+curl -s -X PUT http://localhost:3000/api/projects/123 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"imagem_remover":true}'
 
 # Solicitar participação no projeto 102 (como Fernando)
 curl -s -X POST http://localhost:3000/api/projects/102/participate \
@@ -128,6 +161,20 @@ curl -s -X POST http://localhost:3000/api/projects/123/messages \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"conteudo":"Combinado! Sábado às 9h na praça."}'
 
+# Foto no chat (multipart, campo "arquivo"; "conteudo" vira legenda)
+curl -s -X POST http://localhost:3000/api/projects/123/messages \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'arquivo=@foto.jpg;type=image/jpeg' -F 'conteudo=Foto da praça'
+
+# Mensagem de voz no chat (webm/ogg/mp4/m4a/mp3 até 10 MB; duração até 180s)
+curl -s -X POST http://localhost:3000/api/projects/123/messages \
+  -H "Authorization: Bearer $TOKEN" \
+  -F 'arquivo=@voz.webm;type=audio/webm' -F 'duracao_seg=7'
+
+# Baixar a mídia de uma mensagem (só dono/participantes; sem token 401, fora do projeto 403)
+curl -s http://localhost:3000/api/projects/123/messages/5/media \
+  -H "Authorization: Bearer $TOKEN" -o midia-baixada
+
 # Registrar uma conquista no projeto 123 (só o dono)
 curl -s -X POST http://localhost:3000/api/projects/123/achievements \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -141,7 +188,7 @@ curl -s -X POST http://localhost:3000/api/reports \
 # Ver as denúncias do projeto 123 (só o dono)
 curl -s http://localhost:3000/api/projects/123/reports -H "Authorization: Bearer $TOKEN"
 
-# Exportar meus dados (LGPD) — inclui as classificações CBO
+# Exportar meus dados (LGPD) — inclui classificações CBO, categorias de recursos e metadados das mídias enviadas
 curl -s http://localhost:3000/api/lgpd/me/export -H "Authorization: Bearer $TOKEN"
 
 # Classificações CBO do meu perfil
@@ -170,6 +217,7 @@ mvp/
     schema.sql   # 9 tabelas + índices
     seed.sql     # 3 usuários, 3 projetos, participação, conquista, chat e denúncia de exemplo
     migration-cbo.sql  # tabela classificacoes_cbo + retropreenchimento (idempotente)
+    migration-extracao-match.sql  # imagem do projeto, campo único, CBO do projeto, categorias de recursos, mídia no chat (idempotente)
   src/
     server.js    # Express + arquivos de public/ + API em /api
     db.js        # pool do PostgreSQL
@@ -177,45 +225,97 @@ mvp/
     audit.js     # grava em logs_auditoria
     mailer.js    # nodemailer (ou log, sem SMTP)
     utils/normalize.js  # normalização para o match
-    utils/cbo.js        # mapa curado de CBO + gancho de IA + sincronização
+    utils/cbo.js        # mapa curado de CBO + gancho de IA + sincronização (usuário e projeto)
+    utils/ia.js         # chamada compartilhada ao Gemini (opcional, nunca quebra o fluxo)
+    utils/extracao.js   # extração de itens de texto livre (IA ou fallback determinístico)
+    utils/recursos.js   # taxonomia de categorias de recursos + dicionário pt-BR
+    utils/match.js      # pontuação graduada do match (CBO, categoria, palavra-chave)
     routes/
       auth.js       # cadastro + login (cadastro já classifica as habilidades pela CBO)
       users.js      # perfil + consentimentos + classificações CBO (GET/PUT /me/cbo)
-      projects.js   # projetos, match, participação, conquistas, chat, denúncias do projeto
-      lgpd.js       # exportação (inclui classificações CBO) + exclusão (apaga as classificações)
+      projects.js   # projetos (+imagem), match graduado, participação, conquistas, chat com mídia privada, denúncias do projeto
+      extrair.js    # POST /api/extrair (texto livre -> itens propostos)
+      lgpd.js       # exportação (CBO, categorias, metadados de mídia) + exclusão (apaga classificações, categorias e arquivos de mídia)
       reports.js    # denúncias
   public/
     index.html  cadastro.html  login.html  projetos.html  projeto.html
     novo-projeto.html  perfil.html  termo-de-uso.html  politica-de-privacidade.html
-    style.css  app.js  voz.js
+    style.css  app.js  voz.js  extracao.js  imagem-padrao.svg
+  uploads/     # imagens públicas dos projetos (fora do Git; só .gitkeep)
+  midia-chat/  # mídia PRIVADA do chat, nunca servida estaticamente (fora do Git)
   test/
     cbo.test.js       # mapa curado de CBO (node test/cbo.test.js)
+    extracao.test.js  # extração fallback + dicionário de categorias
+    match.test.js     # pontuação graduada do match
     voz-headless.js   # voz nos campos de lista, sem navegador (node test/voz-headless.js)
 ```
 
-## Como funciona o match
+## Como funciona o match (graduado, 12 dez 2026)
 
-Na escrita (cadastro, perfil, projeto), habilidades e recursos são normalizados (`src/utils/normalize.js`): minúsculas, sem acentos, plural vira singular, terminação "re" perde o "e" final e palavra única terminada em "a" vira "o" (ex.: "pintores" → "pintor", "jardineira" → "jardineiro"). O match usa as colunas `*_norm` com o operador `&&` do PostgreSQL e a distância de Haversine em SQL (raio de 1 km, Terra de 6371 km). Sem o consentimento de localização, a rota de recomendados devolve 403; sem latitude/longitude no perfil, devolve 400.
+O filtro de proximidade continua o mesmo: projetos a até **1 km** (distância de Haversine em SQL), que a pessoa ainda não participa. Dentro desse raio, cada projeto recebe um **score** somando as correspondências item a item (`src/utils/match.js`), e a lista de recomendados é ordenada por score (depois por distância), sempre com o **motivo legível** citando os itens que casaram — ex.: `Habilidade: pedreiros (CBO 7152-10) · Recurso: tintas (materiais)`.
+
+| Correspondência | Peso |
+|---|---|
+| Habilidade: código CBO exato | 10 |
+| Habilidade: mesma família CBO (4 dígitos) | 6 |
+| Habilidade: mesmo subgrupo CBO (3 dígitos) | 3 |
+| Habilidade: palavra-chave em comum | 2 |
+| Recurso: mesma categoria + palavra em comum | 6 |
+| Recurso: palavra em comum | 4 |
+| Recurso: só a mesma categoria | 2 |
+
+Detalhes que importam:
+
+- **Cada item conta uma vez:** o pareamento é guloso do maior peso para o menor; uma habilidade da pessoa não casa com dois itens do projeto.
+- **Rede de segurança por palavra-chave:** habilidade sem código CBO continua casando por texto normalizado (minúsculas, sem acentos, plural→singular, feminino→masculino). Equivalências curadas atividade↔ocupação ajudam quem escreve a atividade em vez da ocupação: "pintura" casa com "pintores", "alvenaria" com "pedreiros", "culinária" com "cozinheira" — sem classificar ninguém na CBO por isso. Prefixo comum longo também casa ("jardinagem" ~ "jardineiro").
+- **Recursos têm categoria:** cada item de recurso (da pessoa e do projeto) guarda uma categoria da taxonomia fixa — `materiais`, `ferramentas_equipamentos`, `espaco`, `transporte`, `financeiro`, `humano_tempo`, `juridico_legal`, `divulgacao_comunicacao`, `outros` — classificada por dicionário de palavras-chave em pt-BR (`src/utils/recursos.js`), com ajuda opcional da IA para o que cair em `outros`. `outros` nunca casa só por categoria.
+- **CBO dos dois lados:** as habilidades necessárias do projeto também são classificadas (`classificacoes_cbo_projeto`), pelo mesmo mapa curado e gancho de IA, guardando a origem — sem tela de confirmação obrigatória no projeto.
+- Sem o consentimento de localização, a rota de recomendados devolve 403; sem latitude/longitude no perfil, devolve 400. Se a migração nova ainda não tiver rodado, os recomendados caem para o match só por palavra-chave em vez de quebrar.
+
+## Campo único: "O que você sabe e gosta de fazer" (12 dez 2026)
+
+Cadastro e perfil têm **um único campo de lista** no lugar das duas caixas de habilidades e competências. No banco, a lista única mora em `habilidades`; a coluna `competencias` foi mantida por compatibilidade, mas é gravada vazia, e a leitura de perfis antigos junta as competências em habilidades sem duplicar. A API aceita o campo único e também clientes antigos que mandem os dois campos (junta os dois). A classificação CBO vale para a lista única; linhas antigas `origem_lista='competencia'` foram absorvidas pela migração preservando confirmação e correção manual. Os textos de consentimento LGPD não foram alterados.
+
+## Extração de texto livre (12 dez 2026)
+
+Nas telas de cadastro, perfil e novo projeto, além de digitar item a item (um por linha, com o botão "🎙 Falar item"), a pessoa pode **escrever ou ditar um texto livre** — "eu sei pintar parede e fazer alvenaria, também cozinho" — e tocar em **✨ Organizar**. O servidor (`POST /api/extrair`) propõe os itens como **chips editáveis/removíveis** (com o código CBO ou a categoria embaixo de cada um), e nada é salvo antes de a pessoa confirmar e colocar na lista.
+
+- **Com `GEMINI_API_KEY`:** a IA faz a extração estruturada; códigos CBO só são aceitos no formato `9999-99`, como sugestão não confirmada, e o mapa curado tem preferência sobre o código vindo da IA.
+- **Sem chave ou com falha:** fallback determinístico separa por vírgulas, ponto e vírgula, quebras de linha e " e " entre itens, remove prefixos comuns da fala ("eu sei", "precisamos de", "tenho"...), deduplica, classifica CBO pelo mapa e categoria pelo dicionário. Nunca inventa código.
+- **Autenticação:** com token válido a IA pode ser usada; **sem token** (tela de cadastro, antes de a conta existir) só o fallback determinístico responde, para proteger a cota da IA.
+
+## Imagem do projeto (12 dez 2026)
+
+Ao criar o projeto dá para enviar **uma imagem** (JPG, PNG ou WebP, até 5 MB), com prévia na tela; o dono pode trocar ou remover depois, na página do projeto. O arquivo fica em `uploads/` com nome aleatório e é servido publicamente em `/uploads/<arquivo>`; sem imagem, aparece um placeholder (`public/imagem-padrao.svg`). A imagem aparece na lista de projetos, nos recomendados e na página do projeto. A validação é por tipo declarado (mimetype) e tamanho — sem checagem de assinatura binária, proporcional ao esqueleto; para produção, considerar essa checagem e uma política de moderação de imagens. A tela orienta a só enviar foto com pessoas se elas concordarem; denúncia continua sendo a rede de segurança.
+
+## Mídia no chat: foto e mensagem de voz (12 dez 2026)
+
+Decisão do Fernando: **imagem e mensagem de voz gravada entram no piloto; vídeo fica para uma próxima etapa.**
+
+- **Foto:** botão "📷 Enviar foto" ao lado do campo de mensagem; a foto é reduzida no navegador (lado maior até ~1600px) antes de enviar, com prévia e legenda opcional. JPG/PNG/WebP até 5 MB. Na conversa, toque amplia.
+- **Voz:** botão "🎙 Gravar voz" grava com o `MediaRecorder` do navegador (webm/opus no Chrome; mp4/m4a no Safari), com contador de tempo, limite de **3 minutos e 10 MB**, prévia com player antes de enviar e duração exibida na conversa. Sem suporte do navegador ou sem permissão de microfone, aviso claro em pt-BR e o texto continua funcionando. Sem transcrição nesta etapa. O ditado por voz no campo de texto continua existindo — é outra coisa.
+- **Privacidade:** diferente da imagem pública do projeto, a mídia do chat fica em `midia-chat/`, pasta **nunca servida estaticamente**. O arquivo só é entregue por `GET /api/projects/:id/messages/:messageId/media`, com JWT e conferência de ser dono ou participante aprovado: sem login 401, fora do projeto 403, mensagem inexistente/apagada/sem arquivo 404. Apagar a mensagem apaga o arquivo do disco.
+- **LGPD:** a exportação inclui os metadados das mídias enviadas (tipo, mime, tamanho, duração); a exclusão de conta apaga os arquivos de mídia da pessoa do disco e limpa os metadados das linhas (a conversa mostra "[mídia removida]"), mantendo a anonimização atual do texto.
 
 ## Voz e escuta (incremento de acessibilidade, 10 dez 2026)
 
 `public/voz.js` usa a Web Speech API do próprio navegador (custo zero, sem servidor de transcrição):
 
 - **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, conquista, chat e denúncia. O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Em navegador sem suporte, avisa e a digitação continua valendo.
-- **🎙 Falar item:** nos campos de lista — habilidades, competências e recursos (cadastro e perfil) e habilidades/recursos necessários (novo projeto) — cada ditado acrescenta um **novo item numa nova linha**, em vez de colar o texto no meio do item anterior. Se o usuário ditar "pedreiro, pintor", viram duas linhas. Implementado em `public/voz.js` (campos marcados com `data-lista="1"`); teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
+- **🎙 Falar item:** nos campos de lista — "O que você sabe e gosta de fazer" e recursos (cadastro e perfil) e habilidades/recursos necessários (novo projeto) — cada ditado acrescenta um **novo item numa nova linha**, em vez de colar o texto no meio do item anterior. Se o usuário ditar "pedreiro, pintor", viram duas linhas. Implementado em `public/voz.js` (campos marcados com `data-lista="1"`); teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
 - **🔊 Ouvir:** botão na descrição do projeto e nas conquistas lê o texto em voz (pt-BR).
 
 Pensado para os usuários previstos com deficiência visual, deficiência motora e analfabetos funcionais. Testar no navegador do Dell antes do piloto; Safari/Firefox têm suporte parcial ou nulo ao ditado.
 
 ## Classificação CBO das habilidades (10 dez 2026)
 
-Cada habilidade/competência informada pelo usuário é classificada segundo a CBO (Classificação Brasileira de Ocupações), para **futuras análises de match** com as habilidades/competências e/ou recursos necessários aos projetos. **O match continua por regra de texto** (colunas `*_norm`) — a CBO só é guardada para análise futura; nada no match usa a CBO hoje.
+Cada item do campo único "O que você sabe e gosta de fazer" é classificado segundo a CBO (Classificação Brasileira de Ocupações) — e, desde 12 dez 2026, **as habilidades necessárias dos projetos também** (`classificacoes_cbo_projeto`). O match graduado usa esses códigos (exato > família > subgrupo > palavra-chave); ver "Como funciona o match".
 
 Como funciona (`src/utils/cbo.js`, tabela `classificacoes_cbo` — ver `db/migration-cbo.sql`):
 
-1. **Mapa curado (síncrono, sem custo):** na hora do cadastro e de cada salvamento do perfil, cada habilidade/competência é procurada num mapa de ocupações comuns em projetos comunitários. Só entram no mapa códigos **confirmados** na CBO 2002 (ver tabela abaixo); itens sem correspondência segura ficam sem código, com origem nula — nunca se inventa um código.
+1. **Mapa curado (síncrono, sem custo):** na hora do cadastro, de cada salvamento do perfil e da criação/edição de projeto, cada habilidade é procurada num mapa de ocupações comuns em projetos comunitários. Só entram no mapa códigos **confirmados** na CBO 2002 (ver tabela abaixo); itens sem correspondência segura ficam sem código, com origem nula — nunca se inventa um código.
 2. **Gancho opcional de IA gratuita:** para os itens sem correspondência no mapa, o servidor pode pedir sugestão ao Google AI Studio (Gemini, plano gratuito) se `GEMINI_API_KEY` estiver no `.env` (crie a chave em https://aistudio.google.com/app/apikey). A chamada tem timeout de 8s, só aceita códigos no formato `9999-99` e **nunca bloqueia o salvamento**: sem chave ou com falha, o item fica sem classificação e o fluxo segue. A sugestão da IA fica com origem `'ia'` e não confirmada.
-3. **No perfil:** cada habilidade/competência mostra o código sugerido (ex.: `CBO 7152-10 · Pedreiro (sugerido pelo mapa)`), com botões **Confirmar** e **Corrigir**. A correção manual vira origem `'manual'` e é preservada nos próximos salvamentos; a confirmação também é preservada. Itens sem código mostram "sem correspondência na CBO" e podem receber um código manual.
+3. **No perfil:** cada habilidade mostra o código sugerido (ex.: `CBO 7152-10 · Pedreiro (sugerido pelo mapa)`), com botões **Confirmar** e **Corrigir**. A correção manual vira origem `'manual'` e é preservada nos próximos salvamentos; a confirmação também é preservada. Itens sem código mostram "sem correspondência na CBO" e podem receber um código manual.
 4. **LGPD:** as classificações entram na exportação de dados e são apagadas na exclusão da conta, junto com as habilidades.
 
 ### Códigos do mapa curado (conferidos em 10 dez 2026)
@@ -237,11 +337,11 @@ Como funciona (`src/utils/cbo.js`, tabela `classificacoes_cbo` — ver `db/migra
 
 **Fora do mapa de propósito:** "professor" (a CBO não tem um código genérico — varia por nível e área, ex.: 2312-10, 2331-20, 2344-10); competências que não são ocupações ("pintura", "alvenaria", "culinária", "botânica"); e "fiscal sanitário" (código ambíguo). Esses ficam sem código até que o Fernando revise o mapa ou a IA sugira — e o usuário pode corrigir manualmente no perfil.
 
-**Ainda não implementado (para depois):** a lista completa de ocupações da CBO (hoje só o mapa curado acima); a classificação das habilidades/recursos **necessários aos projetos** (hoje só as do usuário); e o match por CBO (o match continua por texto). Para testar o mapa sem banco nem rede: `node test/cbo.test.js`.
+**Ainda não implementado (para depois):** a lista completa de ocupações da CBO (hoje só o mapa curado acima). Para testar o mapa sem banco nem rede: `node test/cbo.test.js`; extração e match: `node test/extracao.test.js` e `node test/match.test.js` (ou `npm test` para tudo).
 
 ## O que está fora do MVP (não implementado, de propósito)
 
-Login social, recomendação por IA, multilinguagem, áudio/vídeo/imagens no chat, criptografia ponta a ponta, avaliações de comportamento (a tabela existe, sem rotas), dashboards/indicadores, validação por SMS, gerenciamento da execução do projeto e fusão/desmembramento de projetos. Também fora, por enquanto: o match por CBO e a classificação CBO das necessidades dos projetos (ver "Classificação CBO das habilidades").
+Login social, recomendação por IA, multilinguagem, **vídeo no chat** (foto e voz entraram em 12 dez 2026; vídeo é a próxima etapa), transcrição das mensagens de voz, criptografia ponta a ponta, avaliações de comportamento (a tabela existe, sem rotas), dashboards/indicadores, validação por SMS, gerenciamento da execução do projeto e fusão/desmembramento de projetos. Também fora, por enquanto: a lista completa de ocupações da CBO (ver "Classificação CBO das habilidades").
 
 ## O que falta para a implantação em nuvem
 

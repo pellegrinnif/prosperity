@@ -30,7 +30,7 @@
     <p>Veja como cada informação será utilizada:</p>
     <p><strong>Suas características e interesses</strong></p>
     <p>Elas ajudam a compreender como você prefere participar e colaborar.</p>
-    <p><strong>Suas habilidades e competências</strong></p>
+    <p><strong>O que você sabe e gosta de fazer</strong></p>
     <p>Muitas iniciativas precisam exatamente de conhecimentos que você já possui — às vezes sem saber que você está por perto.</p>
     <p><strong>Recursos que você pode oferecer</strong></p>
     <p>Algumas pessoas podem contribuir com tempo, conhecimento, ferramentas, apoio ou experiência.</p>
@@ -74,11 +74,8 @@
     <label for="longitude">Longitude (opcional)</label>
     <input id="longitude" type="number" step="any" placeholder="-49.3755">
 
-    <label for="habilidades">Habilidades (uma por linha ou separadas por vírgula)</label>
-    <textarea id="habilidades" data-lista="1" placeholder="pintor&#10;pedreiro"></textarea>
-
-    <label for="competencias">Competências (uma por linha ou separadas por vírgula)</label>
-    <textarea id="competencias" data-lista="1" placeholder="pintura&#10;alvenaria"></textarea>
+    <label for="habilidades">O que você sabe e gosta de fazer (uma por linha ou separadas por vírgula)</label>
+    <textarea id="habilidades" data-lista="1" placeholder="pintor&#10;pedreiro&#10;bordado à mão"></textarea>
 
     <label for="recursos">Recursos que você pode oferecer (um por linha ou separados por vírgula)</label>
     <textarea id="recursos" data-lista="1" placeholder="ferramentas&#10;pincéis"></textarea>
@@ -115,7 +112,11 @@
 <footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
+<script src="/extracao.js"></script>
 <script>
+ativarExtracao({ campoListaId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
+ativarExtracao({ campoListaId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
+
 // O botão de cadastro só habilita após o aceite do Termo de Uso.
 const chkTermo = document.getElementById('c-termo_uso');
 const btn = document.getElementById('btn-cadastrar');
@@ -138,7 +139,6 @@ document.getElementById('form-cadastro').addEventListener('submit', async (e) =>
         latitude: lat === '' ? undefined : Number(lat),
         longitude: lng === '' ? undefined : Number(lng),
         habilidades: campoParaLista(document.getElementById('habilidades').value),
-        competencias: campoParaLista(document.getElementById('competencias').value),
         recursos: campoParaLista(document.getElementById('recursos').value),
         consentimentos: {
           termo_uso: chkTermo.checked,

@@ -4,8 +4,9 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
 const { registrarAuditoria } = require('../audit');
-const { normalizarLista, parseLista } = require('../utils/normalize');
+const { normalizar, normalizarLista, parseLista } = require('../utils/normalize');
 const { sincronizarClassificacoes } = require('../utils/cbo');
+const { sincronizarCategorias } = require('../utils/recursos');
 
 const router = express.Router();
 
@@ -24,9 +25,33 @@ function gerarToken(usuarioId) {
 }
 
 // Formata o usuário para a resposta (nunca expõe senha_hash).
+// Habilidades e competências viraram um campo único ("o que você sabe e
+// gosta de fazer", 12 dez 2026): a resposta junta as duas colunas em
+// `habilidades` (sem duplicar) e devolve `competencias` vazia, para não
+// quebrar clientes antigos.
 function usuarioPublico(row) {
   const { senha_hash, ...resto } = row;
+  resto.habilidades = juntarListas(resto.habilidades, resto.competencias);
+  resto.competencias = [];
   return resto;
+}
+
+// Junta duas listas de itens sem duplicar (comparação normalizada),
+// mantendo a primeira escrita de cada item.
+function juntarListas(...listas) {
+  const vistos = new Set();
+  const saida = [];
+  for (const lista of listas) {
+    for (const item of Array.isArray(lista) ? lista : []) {
+      const texto = String(item).trim();
+      if (!texto) continue;
+      const norm = normalizar(texto);
+      if (!norm || vistos.has(norm)) continue;
+      vistos.add(norm);
+      saida.push(texto);
+    }
+  }
+  return saida;
 }
 
 // POST /api/auth/register
@@ -54,8 +79,10 @@ router.post('/register', async (req, res) => {
       return res.status(409).json({ erro: 'Já existe uma conta com este e-mail.' });
     }
 
-    const hab = parseLista(habilidades);
-    const comp = parseLista(competencias);
+    // Campo único: habilidades + competencias (se um cliente antigo ainda
+    // mandar os dois) viram uma lista só, gravada em `habilidades`.
+    const hab = juntarListas(parseLista(habilidades), parseLista(competencias));
+    const comp = [];
     const rec = parseLista(recursos);
     const senhaHash = await bcrypt.hash(String(senha), 10);
 
@@ -92,9 +119,10 @@ router.post('/register', async (req, res) => {
       usuarioId: usuario.id, ip, detalhes: 'Cadastro de novo usuário.',
     });
 
-    // Classifica as habilidades/competências pela CBO (mapa curado + gancho
-    // de IA em segundo plano). Nunca quebra o cadastro.
-    await sincronizarClassificacoes(db, usuario.id, hab, comp);
+    // Classifica as habilidades pela CBO e os recursos por categoria
+    // (mapa/dicionário + gancho de IA em segundo plano). Nunca quebra o cadastro.
+    await sincronizarClassificacoes(db, usuario.id, hab);
+    await sincronizarCategorias(db, { usuarioId: usuario.id }, rec);
 
     return res.status(201).json({ token: gerarToken(usuario.id), usuario: usuarioPublico(usuario) });
   } catch (err) {

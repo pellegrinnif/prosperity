@@ -34,7 +34,7 @@ function pararFala() {
 // A lista é explícita (data-lista="1" no HTML) com os ids conhecidos como
 // reserva — assim cobre cadastro, perfil e novo projeto.
 const CAMPOS_LISTA = new Set([
-  'habilidades', 'competencias', 'recursos',
+  'habilidades', 'recursos',
   'habilidades_necessarias', 'recursos_necessarios',
 ]);
 

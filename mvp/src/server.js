@@ -3,6 +3,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
 const path = require('path');
 
 const authRoutes = require('./routes/auth');
@@ -10,6 +11,7 @@ const usersRoutes = require('./routes/users');
 const projectsRoutes = require('./routes/projects');
 const lgpdRoutes = require('./routes/lgpd');
 const reportsRoutes = require('./routes/reports');
+const extrairRoutes = require('./routes/extrair');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -25,6 +27,12 @@ app.use('/api/users', usersRoutes);
 app.use('/api/projects', projectsRoutes);
 app.use('/api/lgpd', lgpdRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/extrair', extrairRoutes);
+
+// Imagens dos projetos (upload local; ver routes/projects.js).
+const pastaUploads = path.join(__dirname, '..', 'uploads');
+fs.mkdirSync(pastaUploads, { recursive: true });
+app.use('/uploads', express.static(pastaUploads));
 
 // Frontend estático.
 app.use(express.static(path.join(__dirname, '..', 'public')));

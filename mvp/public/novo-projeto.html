@@ -21,15 +21,19 @@
     <input id="titulo" type="text" required>
     <label for="descricao">Descrição *</label>
     <textarea id="descricao" required></textarea>
+    <label for="imagem">Imagem do projeto (opcional — JPG, PNG ou WebP, até 5 MB)</label>
+    <input id="imagem" type="file" accept="image/jpeg,image/png,image/webp">
+    <img id="previa-imagem" class="previa-imagem" alt="Prévia da imagem escolhida" style="display:none">
+    <p class="muted">Uma foto do lugar ou da ideia ajuda as pessoas a reconhecer o projeto. Se não escolher nenhuma, mostramos uma imagem padrão. Evite fotos com pessoas sem a autorização delas.</p>
     <label for="localizacao_texto">Localização (bairro, cidade)</label>
     <input id="localizacao_texto" type="text" placeholder="Centro, São José do Rio Preto">
     <label for="latitude">Latitude (opcional)</label>
     <input id="latitude" type="number" step="any" placeholder="-20.8115">
     <label for="longitude">Longitude (opcional)</label>
     <input id="longitude" type="number" step="any" placeholder="-49.3755">
-    <label for="habilidades_necessarias">Habilidades necessárias (separadas por vírgula)</label>
+    <label for="habilidades_necessarias">Habilidades necessárias (uma por linha ou separadas por vírgula)</label>
     <textarea id="habilidades_necessarias" data-lista="1" placeholder="pintores, jardineiros, pedreiros"></textarea>
-    <label for="recursos_necessarios">Recursos necessários (separados por vírgula)</label>
+    <label for="recursos_necessarios">Recursos necessários (um por linha ou separados por vírgula)</label>
     <textarea id="recursos_necessarios" data-lista="1" placeholder="madeira, tintas, cimento"></textarea>
     <button type="submit">Criar projeto</button>
   </form>
@@ -37,10 +41,23 @@
 <footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
+<script src="/extracao.js"></script>
 <script>
 (async () => {
   await exigirLogin();
 })();
+
+ativarExtracao({ campoListaId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
+ativarExtracao({ campoListaId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+
+// Prévia da imagem escolhida, antes de enviar.
+document.getElementById('imagem').addEventListener('change', (e) => {
+  const arquivo = e.target.files[0];
+  const previa = document.getElementById('previa-imagem');
+  if (!arquivo) { previa.style.display = 'none'; return; }
+  previa.src = URL.createObjectURL(arquivo);
+  previa.style.display = 'block';
+});
 
 document.getElementById('form-projeto').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -48,18 +65,19 @@ document.getElementById('form-projeto').addEventListener('submit', async (e) => 
   const lat = document.getElementById('latitude').value;
   const lng = document.getElementById('longitude').value;
   try {
-    const { projeto } = await api('/projects', {
-      method: 'POST',
-      body: JSON.stringify({
-        titulo: document.getElementById('titulo').value.trim(),
-        descricao: document.getElementById('descricao').value.trim(),
-        localizacao_texto: document.getElementById('localizacao_texto').value.trim() || undefined,
-        latitude: lat === '' ? undefined : Number(lat),
-        longitude: lng === '' ? undefined : Number(lng),
-        habilidades_necessarias: campoParaLista(document.getElementById('habilidades_necessarias').value),
-        recursos_necessarios: campoParaLista(document.getElementById('recursos_necessarios').value),
-      }),
-    });
+    // FormData para poder enviar a imagem junto (multipart).
+    const dados = new FormData();
+    dados.append('titulo', document.getElementById('titulo').value.trim());
+    dados.append('descricao', document.getElementById('descricao').value.trim());
+    const localizacao = document.getElementById('localizacao_texto').value.trim();
+    if (localizacao) dados.append('localizacao_texto', localizacao);
+    if (lat !== '') dados.append('latitude', lat);
+    if (lng !== '') dados.append('longitude', lng);
+    dados.append('habilidades_necessarias', JSON.stringify(campoParaLista(document.getElementById('habilidades_necessarias').value)));
+    dados.append('recursos_necessarios', JSON.stringify(campoParaLista(document.getElementById('recursos_necessarios').value)));
+    const arquivoImagem = document.getElementById('imagem').files[0];
+    if (arquivoImagem) dados.append('imagem', arquivoImagem);
+    const { projeto } = await api('/projects', { method: 'POST', body: dados });
     window.location.href = '/projeto.html?id=' + projeto.id;
   } catch (err) {
     mostrarErro('erro', err.message);

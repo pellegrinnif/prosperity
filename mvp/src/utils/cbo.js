@@ -11,10 +11,15 @@
 //      no mapa. Sem chave, ou se a chamada falhar, nada quebra: o item
 //      fica sem classificação e o cadastro/perfil é salvo normalmente.
 //
-// O match continua por regra de texto (colunas *_norm). A CBO é guardada
-// para análise futura — ver escopo-mvp.md ("Voz nos campos de
-// habilidades/recursos e classificação CBO").
+// Desde 12 dez 2026 a CBO alimenta o match graduado (utils/match.js):
+// código exato > mesma família > mesmo subgrupo > palavra-chave. As
+// habilidades necessárias dos projetos também são classificadas
+// (tabela classificacoes_cbo_projeto, db/migration-extracao-match.sql).
+// Habilidades e competências viraram um campo único ("o que você sabe e
+// gosta de fazer"): a classificação vale para a lista única, gravada com
+// origem_lista = 'habilidade'.
 const { normalizar } = require('./normalize');
+const { chamarGeminiArrayJSON } = require('./ia');
 
 const CODIGO_CBO_RE = /^\d{4}-\d{2}$/;
 
@@ -51,12 +56,25 @@ for (const [chave, codigo, titulo] of MAPA_HUMANO) {
   MAPA_CBO[normalizar(chave)] = { codigo, titulo };
 }
 
+// Singulariza palavra por palavra ("auxiliares de cozinha" ->
+// "auxiliar de cozinha", "pintores" -> "pintor"), para a busca no mapa
+// curado casar também com o plural de expressões com espaço — a
+// normalização do match só trata o fim da frase inteira.
+function singularizarPalavras(norm) {
+  return norm.split(' ').map((palavra) => {
+    let p = palavra;
+    if (p.endsWith('s')) p = p.slice(0, -1);
+    if (p.endsWith('re')) p = p.slice(0, -1);
+    return p;
+  }).join(' ');
+}
+
 // Sugere o CBO de um texto pelo mapa curado.
 // Devolve { codigo, titulo, origem: 'mapa' } ou null (sem correspondência segura).
 function sugerirCBO(textoOriginal) {
   const norm = normalizar(textoOriginal);
   if (!norm) return null;
-  const achado = MAPA_CBO[norm];
+  const achado = MAPA_CBO[norm] || MAPA_CBO[singularizarPalavras(norm)];
   return achado ? { codigo: achado.codigo, titulo: achado.titulo, origem: 'mapa' } : null;
 }
 
@@ -85,56 +103,26 @@ function classificarItens(itens) {
 // inválida, timeout de 8s) devolve [] — nunca lança exceção e nunca bloqueia
 // o salvamento. A chave vai em GEMINI_API_KEY (ver .env.example).
 async function sugerirCBOviaIA(itens) {
-  const chave = process.env.GEMINI_API_KEY;
-  if (!chave || !Array.isArray(itens) || itens.length === 0) return [];
+  if (!Array.isArray(itens) || itens.length === 0) return [];
   const lista = itens.map((t) => String(t).trim()).filter(Boolean);
   if (lista.length === 0) return [];
-  try {
-    const controle = new AbortController();
-    const tempo = setTimeout(() => controle.abort(), 8000);
-    const prompt = [
-      'Você é um classificador da Classificação Brasileira de Ocupações (CBO 2002, Ministério do Trabalho).',
-      'Para cada habilidade/competência da lista abaixo, informe o código CBO (formato 9999-99) e o título oficial da ocupação correspondente.',
-      'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"item":"...","codigo":"7152-10","titulo":"Pedreiro"}].',
-      'Se não tiver certeza da correspondência, use codigo null e titulo null — nunca invente um código.',
-      'Lista: ' + JSON.stringify(lista),
-    ].join('\n');
-    const res = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(chave),
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-        signal: controle.signal,
-      }
-    );
-    clearTimeout(tempo);
-    if (!res.ok) return [];
-    const dados = await res.json();
-    const texto = (dados.candidates?.[0]?.content?.parts || [])
-      .map((p) => p.text || '')
-      .join('');
-    const inicio = texto.indexOf('[');
-    const fim = texto.lastIndexOf(']');
-    if (inicio < 0 || fim <= inicio) return [];
-    let parsed;
-    try {
-      parsed = JSON.parse(texto.slice(inicio, fim + 1));
-    } catch (e) {
-      return [];
-    }
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((x) => x && typeof x.item === 'string')
-      .map((x) => ({
-        item: x.item,
-        codigo: CODIGO_CBO_RE.test(String(x.codigo || '')) ? String(x.codigo) : null,
-        titulo: x.codigo && CODIGO_CBO_RE.test(String(x.codigo)) && x.titulo ? String(x.titulo).trim() : null,
-      }))
-      .filter((x) => x.codigo && x.titulo);
-  } catch (e) {
-    return [];
-  }
+  const prompt = [
+    'Você é um classificador da Classificação Brasileira de Ocupações (CBO 2002, Ministério do Trabalho).',
+    'Para cada habilidade/competência da lista abaixo, informe o código CBO (formato 9999-99) e o título oficial da ocupação correspondente.',
+    'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"item":"...","codigo":"7152-10","titulo":"Pedreiro"}].',
+    'Se não tiver certeza da correspondência, use codigo null e titulo null — nunca invente um código.',
+    'Lista: ' + JSON.stringify(lista),
+  ].join('\n');
+  const parsed = await chamarGeminiArrayJSON(prompt);
+  if (!parsed) return [];
+  return parsed
+    .filter((x) => x && typeof x.item === 'string')
+    .map((x) => ({
+      item: x.item,
+      codigo: CODIGO_CBO_RE.test(String(x.codigo || '')) ? String(x.codigo) : null,
+      titulo: x.codigo && CODIGO_CBO_RE.test(String(x.codigo)) && x.titulo ? String(x.titulo).trim() : null,
+    }))
+    .filter((x) => x.codigo && x.titulo);
 }
 
 // Lista as classificações de um usuário (para o perfil e a exportação LGPD).
@@ -142,69 +130,93 @@ async function listarClassificacoes(db, usuarioId) {
   const r = await db.query(
     `SELECT id, origem_lista, texto_original, texto_norm, cbo_codigo, cbo_titulo,
             origem_classificacao, confirmado, criado_em, atualizado_em
-     FROM classificacoes_cbo WHERE usuario_id = $1 ORDER BY origem_lista, texto_original`,
+     FROM classificacoes_cbo WHERE usuario_id = $1 ORDER BY texto_original`,
     [usuarioId]
   );
   return r.rows;
 }
 
-// Sincroniza as classificações de um usuário com as listas atuais:
+// Sincroniza as classificações de um usuário com a lista única atual
+// ("o que você sabe e gosta de fazer"). O parâmetro `competencias` é
+// aceito por compatibilidade (clientes antigos que ainda mandam os dois
+// campos): os itens são juntados aos de habilidades, sem duplicar.
 // - insere/atualiza cada item com a sugestão do mapa (correção manual e
 //   sugestão de IA anterior são preservadas quando o mapa não sugere nada);
-// - remove as linhas de itens que saíram das listas;
+// - linhas antigas com origem_lista = 'competencia' são absorvidas: a
+//   correção manual/confirmação delas é copiada para a linha 'habilidade'
+//   do mesmo item antes da remoção;
+// - remove as linhas de itens que saíram da lista;
 // - dispara (sem bloquear) a sugestão por IA para os itens ainda sem código.
 // Nunca lança exceção: a classificação não pode quebrar cadastro nem perfil.
 async function sincronizarClassificacoes(db, usuarioId, habilidades, competencias) {
   try {
-    const listas = [
-      ['habilidade', Array.isArray(habilidades) ? habilidades : []],
-      ['competencia', Array.isArray(competencias) ? competencias : []],
-    ];
-    const normasAtuais = { habilidade: new Set(), competencia: new Set() };
-    for (const [origemLista, itens] of listas) {
-      for (const item of itens) {
+    const itens = [];
+    const normasVistas = new Set();
+    for (const lista of [habilidades, competencias]) {
+      for (const item of Array.isArray(lista) ? lista : []) {
         const texto = String(item).trim();
         if (!texto) continue;
         const norm = normalizar(texto);
-        normasAtuais[origemLista].add(norm);
-        const sugestao = sugerirCBO(texto);
-        await db.query(
-          `INSERT INTO classificacoes_cbo
-             (usuario_id, origem_lista, texto_original, texto_norm, cbo_codigo, cbo_titulo, origem_classificacao)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)
-           ON CONFLICT (usuario_id, origem_lista, texto_norm) DO UPDATE SET
-             texto_original = EXCLUDED.texto_original,
-             cbo_codigo = CASE
-               WHEN classificacoes_cbo.origem_classificacao = 'manual' THEN classificacoes_cbo.cbo_codigo
-               WHEN EXCLUDED.cbo_codigo IS NULL THEN classificacoes_cbo.cbo_codigo
-               ELSE EXCLUDED.cbo_codigo END,
-             cbo_titulo = CASE
-               WHEN classificacoes_cbo.origem_classificacao = 'manual' THEN classificacoes_cbo.cbo_titulo
-               WHEN EXCLUDED.cbo_titulo IS NULL THEN classificacoes_cbo.cbo_titulo
-               ELSE EXCLUDED.cbo_titulo END,
-             origem_classificacao = CASE
-               WHEN classificacoes_cbo.origem_classificacao = 'manual' THEN 'manual'
-               WHEN EXCLUDED.origem_classificacao IS NULL THEN classificacoes_cbo.origem_classificacao
-               ELSE EXCLUDED.origem_classificacao END,
-             atualizado_em = now()`,
-          [
-            usuarioId, origemLista, texto, norm,
-            sugestao ? sugestao.codigo : null,
-            sugestao ? sugestao.titulo : null,
-            sugestao ? 'mapa' : null,
-          ]
-        );
+        if (!norm || normasVistas.has(norm)) continue;
+        normasVistas.add(norm);
+        itens.push({ texto, norm });
       }
     }
-    // Remove itens que saíram das listas.
-    for (const origemLista of ['habilidade', 'competencia']) {
-      const atuais = [...normasAtuais[origemLista]];
+    for (const { texto, norm } of itens) {
+      const sugestao = sugerirCBO(texto);
       await db.query(
-        `DELETE FROM classificacoes_cbo
-         WHERE usuario_id = $1 AND origem_lista = $2 AND NOT (texto_norm = ANY($3::text[]))`,
-        [usuarioId, origemLista, atuais]
+        `INSERT INTO classificacoes_cbo
+           (usuario_id, origem_lista, texto_original, texto_norm, cbo_codigo, cbo_titulo, origem_classificacao)
+         VALUES ($1,'habilidade',$2,$3,$4,$5,$6)
+         ON CONFLICT (usuario_id, origem_lista, texto_norm) DO UPDATE SET
+           texto_original = EXCLUDED.texto_original,
+           cbo_codigo = CASE
+             WHEN classificacoes_cbo.origem_classificacao = 'manual' THEN classificacoes_cbo.cbo_codigo
+             WHEN EXCLUDED.cbo_codigo IS NULL THEN classificacoes_cbo.cbo_codigo
+             ELSE EXCLUDED.cbo_codigo END,
+           cbo_titulo = CASE
+             WHEN classificacoes_cbo.origem_classificacao = 'manual' THEN classificacoes_cbo.cbo_titulo
+             WHEN EXCLUDED.cbo_titulo IS NULL THEN classificacoes_cbo.cbo_titulo
+             ELSE EXCLUDED.cbo_titulo END,
+           origem_classificacao = CASE
+             WHEN classificacoes_cbo.origem_classificacao = 'manual' THEN 'manual'
+             WHEN EXCLUDED.origem_classificacao IS NULL THEN classificacoes_cbo.origem_classificacao
+             ELSE EXCLUDED.origem_classificacao END,
+           atualizado_em = now()`,
+        [
+          usuarioId, texto, norm,
+          sugestao ? sugestao.codigo : null,
+          sugestao ? sugestao.titulo : null,
+          sugestao ? 'mapa' : null,
+        ]
       );
     }
+    // Absorve correções manuais/confirmações das linhas antigas de
+    // 'competencia' para a linha 'habilidade' do mesmo item.
+    await db.query(
+      `UPDATE classificacoes_cbo h
+       SET cbo_codigo = c.cbo_codigo, cbo_titulo = c.cbo_titulo,
+           origem_classificacao = 'manual', confirmado = c.confirmado,
+           atualizado_em = now()
+       FROM classificacoes_cbo c
+       WHERE h.usuario_id = $1 AND h.origem_lista = 'habilidade'
+         AND c.usuario_id = $1 AND c.origem_lista = 'competencia'
+         AND h.texto_norm = c.texto_norm
+         AND c.origem_classificacao = 'manual'
+         AND h.origem_classificacao IS DISTINCT FROM 'manual'`,
+      [usuarioId]
+    );
+    await db.query(
+      "DELETE FROM classificacoes_cbo WHERE usuario_id = $1 AND origem_lista = 'competencia'",
+      [usuarioId]
+    );
+    // Remove itens que saíram da lista.
+    await db.query(
+      `DELETE FROM classificacoes_cbo
+       WHERE usuario_id = $1 AND origem_lista = 'habilidade'
+         AND NOT (texto_norm = ANY($2::text[]))`,
+      [usuarioId, [...normasVistas]]
+    );
     // IA em segundo plano, só para os itens ainda sem código.
     sugerirEAtualizarIA(db, usuarioId).catch(() => {});
     return listarClassificacoes(db, usuarioId);
@@ -274,6 +286,103 @@ async function confirmarOuCorrigir(db, usuarioId, classificacaoId, dados) {
   return r.rows[0];
 }
 
+// ---- Classificação CBO das habilidades necessárias do projeto ----
+// Tabela classificacoes_cbo_projeto (db/migration-extracao-match.sql).
+// Mesmo padrão do usuário (mapa curado + IA opcional em segundo plano),
+// sem tela de confirmação: a origem fica guardada e o match usa o código.
+
+async function listarClassificacoesProjeto(db, projetoId) {
+  const r = await db.query(
+    `SELECT id, projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo,
+            origem_classificacao, confirmado, criado_em, atualizado_em
+     FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
+    [projetoId]
+  );
+  return r.rows;
+}
+
+// Sincroniza as classificações das habilidades necessárias de um projeto.
+// Nunca lança exceção (a classificação não pode quebrar criar/editar projeto,
+// nem quando a migração ainda não rodou).
+async function sincronizarClassificacoesProjeto(db, projetoId, habilidadesNecessarias) {
+  try {
+    const itens = [];
+    const normasVistas = new Set();
+    for (const item of Array.isArray(habilidadesNecessarias) ? habilidadesNecessarias : []) {
+      const texto = String(item).trim();
+      if (!texto) continue;
+      const norm = normalizar(texto);
+      if (!norm || normasVistas.has(norm)) continue;
+      normasVistas.add(norm);
+      itens.push({ texto, norm });
+    }
+    for (const { texto, norm } of itens) {
+      const sugestao = sugerirCBO(texto);
+      await db.query(
+        `INSERT INTO classificacoes_cbo_projeto
+           (projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo, origem_classificacao)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (projeto_id, texto_norm) DO UPDATE SET
+           texto_original = EXCLUDED.texto_original,
+           cbo_codigo = CASE
+             WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN classificacoes_cbo_projeto.cbo_codigo
+             WHEN EXCLUDED.cbo_codigo IS NULL THEN classificacoes_cbo_projeto.cbo_codigo
+             ELSE EXCLUDED.cbo_codigo END,
+           cbo_titulo = CASE
+             WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN classificacoes_cbo_projeto.cbo_titulo
+             WHEN EXCLUDED.cbo_titulo IS NULL THEN classificacoes_cbo_projeto.cbo_titulo
+             ELSE EXCLUDED.cbo_titulo END,
+           origem_classificacao = CASE
+             WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN 'manual'
+             WHEN EXCLUDED.origem_classificacao IS NULL THEN classificacoes_cbo_projeto.origem_classificacao
+             ELSE EXCLUDED.origem_classificacao END,
+           atualizado_em = now()`,
+        [
+          projetoId, texto, norm,
+          sugestao ? sugestao.codigo : null,
+          sugestao ? sugestao.titulo : null,
+          sugestao ? 'mapa' : null,
+        ]
+      );
+    }
+    await db.query(
+      `DELETE FROM classificacoes_cbo_projeto
+       WHERE projeto_id = $1 AND NOT (texto_norm = ANY($2::text[]))`,
+      [projetoId, [...normasVistas]]
+    );
+    sugerirEAtualizarIAProjeto(db, projetoId).catch(() => {});
+    return listarClassificacoesProjeto(db, projetoId);
+  } catch (e) {
+    console.error('[cbo projeto sincronizar]', e.message);
+    return [];
+  }
+}
+
+// Sugere por IA os códigos das habilidades do projeto ainda sem código
+// (origem 'ia', não confirmado). Só roda quando GEMINI_API_KEY existe.
+async function sugerirEAtualizarIAProjeto(db, projetoId) {
+  const semCodigo = await db.query(
+    `SELECT id, texto_original FROM classificacoes_cbo_projeto
+     WHERE projeto_id = $1 AND cbo_codigo IS NULL
+       AND (origem_classificacao IS NULL OR origem_classificacao = 'ia')`,
+    [projetoId]
+  );
+  if (semCodigo.rows.length === 0) return;
+  const sugestoes = await sugerirCBOviaIA(semCodigo.rows.map((r) => r.texto_original));
+  const porItem = new Map(sugestoes.map((s) => [normalizar(s.item), s]));
+  for (const linha of semCodigo.rows) {
+    const s = porItem.get(normalizar(linha.texto_original));
+    if (!s) continue;
+    await db.query(
+      `UPDATE classificacoes_cbo_projeto
+       SET cbo_codigo = $1, cbo_titulo = $2, origem_classificacao = 'ia', atualizado_em = now()
+       WHERE id = $3 AND cbo_codigo IS NULL AND origem_classificacao <> 'manual'`,
+      [s.codigo, s.titulo, linha.id]
+    );
+  }
+}
+
+
 module.exports = {
   MAPA_HUMANO,
   CODIGO_CBO_RE,
@@ -284,4 +393,7 @@ module.exports = {
   sincronizarClassificacoes,
   sugerirEAtualizarIA,
   confirmarOuCorrigir,
+  listarClassificacoesProjeto,
+  sincronizarClassificacoesProjeto,
+  sugerirEAtualizarIAProjeto,
 };

@@ -14,7 +14,10 @@ function sair() {
 
 // --- Chamadas à API ---
 async function api(caminho, opcoes = {}) {
-  const headers = { 'Content-Type': 'application/json', ...(opcoes.headers || {}) };
+  // Com FormData (upload de imagem), o navegador define o Content-Type
+  // com o boundary do multipart — não forçar JSON nesse caso.
+  const ehFormData = typeof FormData !== 'undefined' && opcoes.body instanceof FormData;
+  const headers = { ...(ehFormData ? {} : { 'Content-Type': 'application/json' }), ...(opcoes.headers || {}) };
   const token = lerToken();
   if (token) headers['Authorization'] = 'Bearer ' + token;
   const res = await fetch(API + caminho, { ...opcoes, headers });
@@ -91,3 +94,14 @@ function mostrarErro(id, mensagem) {
 }
 
 document.addEventListener('DOMContentLoaded', montarCabecalho);
+
+// --- Imagem do projeto ---
+// Sem imagem enviada, mostra a imagem padrão da plataforma.
+function imagemDoProjeto(projeto) {
+  return (projeto && projeto.imagem_path) || '/imagem-padrao.svg';
+}
+
+function imgProjeto(projeto, classe) {
+  return '<img class="' + (classe || 'img-projeto') + '" src="' + escapeHtml(imagemDoProjeto(projeto)) +
+    '" alt="Imagem do projeto ' + escapeHtml((projeto && projeto.titulo) || '') + '" loading="lazy">';
+}
