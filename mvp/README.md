@@ -129,6 +129,10 @@ curl -s http://localhost:3000/api/projects/recommended -H "Authorization: Bearer
 # Lista pública de projetos
 curl -s "http://localhost:3000/api/projects?q=horta"
 
+# Página de rosto pública: panorama (indicadores agregados) e vitrine
+curl -s http://localhost:3000/api/publico/panorama
+curl -s http://localhost:3000/api/publico/vitrine
+
 # Criar um projeto (JSON, sem imagem)
 curl -s -X POST http://localhost:3000/api/projects \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -243,6 +247,7 @@ mvp/
     utils/extracao.js   # extração de itens de texto livre (IA ou fallback determinístico)
     utils/recursos.js   # taxonomia de categorias de recursos + dicionário pt-BR
     utils/match.js      # pontuação graduada do match (CBO, categoria, palavra-chave)
+    utils/panorama.js   # página de rosto: cidade/UF do texto livre, panorama e vitrine sem dado pessoal
     routes/
       auth.js       # cadastro + login (cadastro já classifica as habilidades pela CBO)
       users.js      # perfil + consentimentos + classificações CBO (GET/PUT /me/cbo)
@@ -254,7 +259,7 @@ mvp/
   public/
     index.html  cadastro.html  login.html  projetos.html  projeto.html
     novo-projeto.html  perfil.html  termo-de-uso.html  politica-de-privacidade.html
-    style.css  app.js  voz.js  extracao.js  imagem-padrao.svg
+    style.css  app.js  voz.js  extracao.js  imagem-padrao.svg  logo.svg (favicon e cabeçalhos)
   uploads/     # imagens públicas dos projetos (fora do Git; só .gitkeep)
   midia-chat/  # mídia PRIVADA do chat, nunca servida estaticamente (fora do Git)
   test/
@@ -263,6 +268,7 @@ mvp/
     match.test.js     # pontuação graduada do match
     voz-headless.js   # voz nos campos e na caixa do bloco único, sem navegador (node test/voz-headless.js)
     transcrever.test.js # transcrição e modelos de IA com fetch mockado (503/400/429/502/404)
+    panorama.test.js    # página de rosto: localização, panorama e vitrine sem dado pessoal
 ```
 
 ## Como funciona o match (graduado, 12 dez 2026)
@@ -414,6 +420,39 @@ Motivo: teste real no Dell com as habilidades de um projeto de ação beneficent
 **Fora do mapa de propósito:** "professor" sem nível/área (a CBO não tem um código genérico — varia por nível e área, ex.: 2312-10, 2331-20, 2344-10; "professor de dança" entrou porque tem código próprio); "artesão" genérico (a CBO separa por material — cerâmica, madeira, palha… — sem um código único); "animador cultural" (dois códigos possíveis, 3763-05/3763-10); competências ambíguas sozinhas ("pintura" pode ser arte — "pintura de parede" classifica; "culinária", "botânica"); e "fiscal sanitário" (código ambíguo). Esses ficam sem código até que o Fernando revise o mapa ou a IA sugira — e o usuário pode corrigir manualmente no perfil.
 
 **Ainda não implementado (para depois):** a lista completa de ocupações da CBO (hoje só o mapa curado acima). Para testar o mapa sem banco nem rede: `node test/cbo.test.js`; extração e match: `node test/extracao.test.js` e `node test/match.test.js` (ou `npm test` para tudo).
+
+## Página de rosto + identidade visual (13 dez 2026)
+
+Identidade aprovada em `docs/identidade-visual.md` (mockups em
+`docs/mockups/`): degradê de verdes nos cabeçalhos, acento âmbar nos
+botões principais e no logo (duas mãos sustentando uma casa,
+`public/logo.svg`, também favicon), fundo cinza suave e cartões brancos
+em todas as telas. Sem fonte externa nem CDN; botões grandes e
+contraste AA para texto.
+
+Quem não está logado vê a página de rosto: boas-vindas com Criar conta /
+Já tenho conta, o dashboard **Panorama hoje** e a vitrine **Acontecendo
+no seu bairro** (rolagem automática, pausa ao tocar/passar o mouse,
+respeita `prefers-reduced-motion`; tocar num cartão leva a criar conta).
+Quem já está logado continua caindo na tela de projetos.
+
+Rotas públicas, só leitura agregada, sem dado pessoal (nenhum nome,
+e-mail, telefone ou id sai por elas):
+
+- `GET /api/publico/panorama` — projetos ativos (+ novos na semana),
+  pessoas conectadas = usuários ativos (+ novas na semana), conquistas
+  do mês e no total, e cidades/estados derivados do texto livre de
+  localização de projetos e usuários ativos. Limitação: cidade/UF não
+  são estruturados ainda (endereço com mapa é o próximo incremento); a
+  derivação é conservadora — UF só quando a sigla aparece no fim do
+  texto ("São José do Rio Preto/SP"), então "estados" pode ficar 0
+  mesmo havendo cidades. Números honestos, mesmo pequenos no piloto.
+- `GET /api/publico/vitrine` — até 12 cartões de propostas (projetos
+  ativos recentes) e conquistas recentes, intercalados por data, com
+  etiqueta Proposta/Conquista, imagem do projeto (ou a padrão), título,
+  detalhe curto e bairro/cidade derivados. O texto da conquista já é
+  público na rota de conquistas do projeto; nenhum participante é
+  nomeado aqui.
 
 ## O que está fora do MVP (não implementado, de propósito)
 

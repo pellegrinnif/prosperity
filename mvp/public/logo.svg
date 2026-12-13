@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Projeto Prosperidade">
+  <!-- Logo aprovado em 13 dez 2026: duas mãos abertas sustentando uma casa,
+       traço âmbar (docs/identidade-visual.md). -->
+  <g fill="none" stroke="#E8873A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- casa -->
+    <path d="M18 27 L32 14 L46 27"/>
+    <path d="M22 24 V38 H42 V24"/>
+    <path d="M28.5 38 V30.5 a3.5 3.5 0 0 1 7 0 V38"/>
+    <!-- mão esquerda -->
+    <path d="M10 34 C10 46 18 54 30 55.5"/>
+    <path d="M10 34 C13 38 16 40.5 20 42"/>
+    <!-- mão direita -->
+    <path d="M54 34 C54 46 46 54 34 55.5"/>
+    <path d="M54 34 C51 38 48 40.5 44 42"/>
+  </g>
+</svg>

@@ -5,23 +5,47 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Plataforma Prosperidade</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 <body>
 <header>
   <div class="wrap">
-    <a class="logo" href="/index.html">Plataforma Prosperidade</a>
+    <a class="logo" href="/index.html"><img src="/logo.svg" alt=""><span>Projeto<br>Prosperidade</span></a>
     <nav id="nav"></nav>
   </div>
 </header>
 <main>
   <div id="visitante" style="display:none">
-    <h1>Prosperidade não é excesso. É quando não há falta.</h1>
-    <div class="card">
-      <p>Muitas vezes, os problemas que existem em uma comunidade já têm, muito perto dali, pessoas com habilidades, conhecimentos e recursos que poderiam ajudar a resolvê-los.</p>
-      <p>O que frequentemente falta não é capacidade — é conexão.</p>
-      <p>Esta plataforma aproxima pessoas, projetos e iniciativas que desejam colaborar para melhorar o lugar onde vivem. Cadastre-se, informe suas habilidades e sua localização, e descubra projetos próximos que precisam de você.</p>
-      <p><a class="btn" href="/cadastro.html">Criar minha conta</a>
-      <a class="btn secundario" href="/login.html">Entrar</a></p>
+    <section class="rosto-topo">
+      <div class="rosto-marca">
+        <img src="/logo.svg" alt="">
+        <span class="nome">Projeto<br>Prosperidade</span>
+      </div>
+      <h1>Bem-vindo ao Projeto Prosperidade!</h1>
+      <p class="frase">Conectando quem precisa com quem sabe resolver, no seu bairro.</p>
+      <div class="rosto-acoes">
+        <a class="btn" href="/cadastro.html">Criar conta</a>
+        <a class="btn entrar" href="/login.html">Já tenho conta</a>
+      </div>
+    </section>
+
+    <h2>🌱 Panorama hoje</h2>
+    <div class="panorama-grade" id="panorama">
+      <p class="muted">Carregando os números da rede…</p>
+    </div>
+
+    <div id="vitrine-secao" style="display:none">
+      <h2>Acontecendo no seu bairro</h2>
+      <div class="vitrine" id="vitrine" aria-label="Propostas e conquistas recentes">
+        <div class="vitrine-trilha" id="vitrine-trilha"></div>
+      </div>
+    </div>
+
+    <div class="card rosto-conceito">
+      <p><strong>Prosperidade não é excesso. É quando não há falta.</strong></p>
+      <p>Perto de você já existem habilidades, conhecimentos e recursos que podem resolver muita coisa no bairro — o que costuma faltar é o encontro entre quem precisa e quem sabe fazer.</p>
+      <p>Aqui, você conta o que sabe e gosta de fazer, o que pode compartilhar, e descobre projetos pertinho de você. Estamos em fase piloto, com participantes convidados: os números acima são pequenos e reais, e crescem com a rede.</p>
+      <p><a class="btn" href="/cadastro.html">Quero participar</a></p>
       <p class="muted">Você também pode <a href="/projetos.html">ver os projetos ativos</a> sem entrar.</p>
     </div>
   </div>
@@ -46,6 +70,7 @@ let eu = null;
 async function carregar() {
   if (!estaLogado()) {
     document.getElementById('visitante').style.display = 'block';
+    carregarRosto();
     return;
   }
   document.getElementById('logado').style.display = 'block';
@@ -103,6 +128,53 @@ async function mostrarAba(aba) {
     area.innerHTML = '';
     aviso.textContent = e.message;
   }
+}
+
+function indicador(icone, rotulo, numero, variacao, classeVariacao) {
+  return '<div class="indicador"><div class="icone" aria-hidden="true">' + icone + '</div>' +
+    '<p class="rotulo">' + rotulo + '</p>' +
+    '<div class="numero">' + numero + '</div>' +
+    (variacao ? '<div class="variacao ' + (classeVariacao || '') + '">' + variacao + '</div>' : '') +
+    '</div>';
+}
+
+async function carregarRosto() {
+  try {
+    const { panorama: p } = await api('/publico/panorama');
+    const semana = (n, texto) => n > 0 ? '+' + n + ' ' + texto : '';
+    document.getElementById('panorama').innerHTML =
+      indicador('📋', 'Projetos ativos', p.projetos_ativos, semana(p.projetos_novos_semana, 'esta semana')) +
+      indicador('👥', 'Pessoas conectadas', p.pessoas_conectadas, semana(p.pessoas_novas_semana, 'esta semana')) +
+      indicador('📍', 'Cidades e estados', p.cidades + ' · ' + p.estados, 'alcance atual') +
+      indicador('🏆', 'Conquistas recentes', p.conquistas_mes,
+        p.conquistas_mes > 0 ? 'celebradas este mês' : (p.conquistas_total > 0 ? p.conquistas_total + ' no total' : 'a primeira vem aí'),
+        'ambar');
+  } catch (e) {
+    document.getElementById('panorama').innerHTML =
+      '<p class="muted">Os números da rede aparecem aqui em instantes.</p>';
+  }
+  try {
+    const { cartoes } = await api('/publico/vitrine');
+    if (!cartoes.length) return;
+    const html = cartoes.map((c) =>
+      '<a class="cartao-vitrine" href="/cadastro.html">' +
+      '<img src="' + escapeHtml(c.imagem || '/imagem-padrao.svg') + '" alt="" loading="lazy">' +
+      '<div class="corpo"><span class="etiqueta ' + c.tipo + '">' +
+        (c.tipo === 'conquista' ? 'Conquista' : 'Proposta') + '</span>' +
+      '<p class="titulo">' + escapeHtml(c.titulo) + '</p>' +
+      (c.detalhe ? '<p class="detalhe">' + escapeHtml(c.detalhe) + '</p>' : '') +
+      (c.local ? '<p class="local">📍 ' + escapeHtml(c.local) + '</p>' : '') +
+      '</div></a>').join('');
+    const trilha = document.getElementById('vitrine-trilha');
+    // Conteúdo duplicado para a rolagem automática dar a volta sem salto;
+    // com poucos cartões, sem duplicar (a faixa fica parada e legível).
+    trilha.innerHTML = cartoes.length >= 4 ? html + html : html;
+    if (cartoes.length < 4) trilha.style.animation = 'none';
+    document.getElementById('vitrine-secao').style.display = 'block';
+    const vitrine = document.getElementById('vitrine');
+    vitrine.addEventListener('touchstart', () => vitrine.classList.add('pausada'), { passive: true });
+    vitrine.addEventListener('touchend', () => setTimeout(() => vitrine.classList.remove('pausada'), 2500), { passive: true });
+  } catch (e) { /* vitrine é enfeite: sem ela, a página continua completa */ }
 }
 
 carregar();
