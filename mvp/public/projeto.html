@@ -15,16 +15,27 @@
 </header>
 <main>
   <p id="erro" class="erro"></p>
+
+  <!-- Abas: "Projeto" (dados) e "Conversa" (chat). A barra só aparece
+       para quem tem acesso à conversa (dono ou participante aprovado);
+       quem não participa vê só os dados do projeto, sem aba vazia. -->
+  <div id="abas-projeto" class="abas-projeto" role="tablist" style="display:none">
+    <button type="button" id="aba-btn-projeto" role="tab" aria-selected="true" class="ativa" onclick="mostrarAba('projeto')">Projeto</button>
+    <button type="button" id="aba-btn-conversa" role="tab" aria-selected="false" onclick="mostrarAba('conversa')">Conversa</button>
+  </div>
+
+  <div id="aba-projeto">
   <div id="detalhe"></div>
 
   <div id="area-imagem" class="card" style="display:none">
     <h2>Imagem do projeto</h2>
+    <div id="imagem-atual"></div>
     <p class="muted">Você é o dono deste projeto e pode trocar ou remover a imagem (JPG, PNG ou WebP, até 5 MB).</p>
-    <label for="nova-imagem">Nova imagem</label>
+    <label for="nova-imagem" id="rotulo-nova-imagem">Trocar por outra imagem</label>
     <input id="nova-imagem" type="file" accept="image/jpeg,image/png,image/webp">
     <div>
-      <button type="button" onclick="trocarImagem()">Trocar imagem</button>
-      <button type="button" class="secundario" onclick="removerImagem()">Remover imagem</button>
+      <button type="button" id="btn-trocar-imagem" onclick="trocarImagem()">Trocar imagem</button>
+      <button type="button" class="secundario" id="btn-remover-imagem" onclick="removerImagem()">Remover imagem</button>
     </div>
     <p id="imagem-ok" class="ok"></p>
   </div>
@@ -62,24 +73,6 @@
     </form>
   </div>
 
-  <div class="card" id="area-chat" style="display:none">
-    <h2>Chat do projeto</h2>
-    <div id="chat" class="chat"></div>
-    <form id="form-chat">
-      <label for="nova-mensagem">Mensagem</label>
-      <input id="nova-mensagem" type="text" placeholder="Escreva sua mensagem…">
-      <div class="chat-acoes">
-        <button type="submit">Enviar</button>
-        <button type="button" class="secundario" id="btn-foto">📷 Enviar foto</button>
-        <input id="arquivo-foto" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">
-        <button type="button" class="secundario" id="btn-gravar">🎙 Gravar voz</button>
-      </div>
-      <p class="muted">Você pode escrever, ditar o texto, enviar uma foto ou gravar uma mensagem de voz (até 3 minutos). Só quem participa do projeto vê a conversa.</p>
-      <div id="anexo-pendente" class="anexo-pendente" style="display:none"></div>
-      <p id="gravando" class="erro" style="display:none" aria-live="polite"></p>
-    </form>
-  </div>
-
   <div class="card">
     <h2>Denunciar este projeto</h2>
     <p class="muted">Se este projeto viola as regras da plataforma, você pode denunciá-lo. Evite incluir dados pessoais desnecessários na descrição.</p>
@@ -99,6 +92,28 @@
     <h2>Denúncias sobre este projeto</h2>
     <div id="denuncias"></div>
   </div>
+  </div><!-- /aba-projeto -->
+
+  <div id="aba-conversa" style="display:none">
+  <div class="card" id="area-chat" style="display:none">
+    <h2>Chat do projeto</h2>
+    <div id="chat" class="chat"></div>
+    <form id="form-chat">
+      <label for="nova-mensagem">Mensagem</label>
+      <input id="nova-mensagem" type="text" placeholder="Escreva sua mensagem…">
+      <div class="chat-acoes">
+        <button type="submit">Enviar</button>
+        <button type="button" class="secundario" id="btn-foto">📷 Enviar foto</button>
+        <input id="arquivo-foto" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">
+        <button type="button" class="secundario" id="btn-gravar">🎙 Gravar voz</button>
+      </div>
+      <p class="muted">Você pode escrever, ditar o texto, enviar uma foto ou gravar uma mensagem de voz (até 3 minutos). Só quem participa do projeto vê a conversa.</p>
+      <div id="anexo-pendente" class="anexo-pendente" style="display:none"></div>
+      <p id="gravando" class="erro" style="display:none" aria-live="polite"></p>
+    </form>
+  </div>
+
+  </div><!-- /aba-conversa -->
 </main>
 <footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
 <script src="/app.js"></script>
@@ -110,6 +125,23 @@ let eu = null;
 let projeto = null;
 let souDono = false;
 let edicaoPreenchida = false;
+let temAcessoChat = false;
+let abaAtual = 'projeto';
+
+// Troca de aba sem recarregar a página. O chat só é carregado quando a
+// aba Conversa é aberta (e atualizado a cada abertura).
+function mostrarAba(aba) {
+  abaAtual = aba;
+  document.getElementById('aba-projeto').style.display = aba === 'projeto' ? 'block' : 'none';
+  document.getElementById('aba-conversa').style.display = aba === 'conversa' ? 'block' : 'none';
+  const btnProjeto = document.getElementById('aba-btn-projeto');
+  const btnConversa = document.getElementById('aba-btn-conversa');
+  btnProjeto.classList.toggle('ativa', aba === 'projeto');
+  btnConversa.classList.toggle('ativa', aba === 'conversa');
+  btnProjeto.setAttribute('aria-selected', aba === 'projeto' ? 'true' : 'false');
+  btnConversa.setAttribute('aria-selected', aba === 'conversa' ? 'true' : 'false');
+  if (aba === 'conversa' && temAcessoChat) carregarChat();
+}
 
 // Bloco "conte do seu jeito" + Organizar nas listas da edição, igual ao
 // novo projeto (só aparece para o dono, junto com o formulário).
@@ -170,8 +202,21 @@ async function carregar() {
       : '<p class="muted">Nenhuma conquista registrada ainda.</p>';
     if (souDono) document.getElementById('form-conquista').style.display = 'block';
 
-    // Trocar/remover imagem (só o dono)
-    if (souDono) document.getElementById('area-imagem').style.display = 'block';
+    // Trocar/remover imagem (só o dono), mostrando a imagem atual para
+    // não confundir com o campo de arquivo ("Nenhum arquivo escolhido").
+    if (souDono) {
+      document.getElementById('area-imagem').style.display = 'block';
+      const temImagem = !!projeto.imagem_path;
+      document.getElementById('imagem-atual').innerHTML = temImagem
+        ? '<p><strong>Imagem atual</strong></p>' +
+          '<img class="previa-imagem" src="' + escapeHtml(projeto.imagem_path) + '" alt="Imagem atual do projeto">'
+        : '<p class="muted">Este projeto ainda não tem imagem. Na página aparece a imagem padrão da plataforma.</p>';
+      document.getElementById('rotulo-nova-imagem').textContent =
+        temImagem ? 'Trocar por outra imagem' : 'Enviar uma imagem';
+      document.getElementById('btn-trocar-imagem').textContent =
+        temImagem ? 'Trocar imagem' : 'Enviar imagem';
+      document.getElementById('btn-remover-imagem').style.display = temImagem ? '' : 'none';
+    }
 
     // Editar título/descrição/habilidades/recursos (só o dono). Preenche
     // uma vez só, para não apagar uma edição em andamento se a página
@@ -199,10 +244,14 @@ async function carregar() {
           '<button type="button" class="secundario" onclick="decidir(' + s.id + ', \'reject\')">Recusar</button></li>').join('') + '</ul>';
     }
 
-    // Chat (só dono e participantes aprovados)
-    if (eu && (souDono || jaParticipa)) {
+    // Chat (só dono e participantes aprovados), na aba Conversa. Quem
+    // não participa não vê a barra de abas nem a conversa. As mensagens
+    // só são buscadas quando a aba é aberta.
+    temAcessoChat = !!(eu && (souDono || jaParticipa));
+    if (temAcessoChat) {
+      document.getElementById('abas-projeto').style.display = 'flex';
       document.getElementById('area-chat').style.display = 'block';
-      await carregarChat();
+      if (abaAtual === 'conversa') await carregarChat();
     }
 
     // Denúncias (só o dono)
@@ -288,6 +337,7 @@ async function trocarImagem() {
   dados.append('imagem', arquivo);
   try {
     await api('/projects/' + id, { method: 'PUT', body: dados });
+    document.getElementById('nova-imagem').value = '';
     document.getElementById('imagem-ok').textContent = 'Imagem atualizada.';
     carregar();
   } catch (e) { mostrarErro('erro', e.message); }
@@ -297,6 +347,7 @@ async function removerImagem() {
   if (!confirm('Remover a imagem do projeto? Será mostrada a imagem padrão.')) return;
   try {
     await api('/projects/' + id, { method: 'PUT', body: JSON.stringify({ imagem_remover: true }) });
+    document.getElementById('nova-imagem').value = '';
     document.getElementById('imagem-ok').textContent = 'Imagem removida.';
     carregar();
   } catch (e) { mostrarErro('erro', e.message); }

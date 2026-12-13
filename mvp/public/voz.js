@@ -1,5 +1,7 @@
 // Voz e escuta da Plataforma Prosperidade.
-// Falar (leitura): speechSynthesis em pt-BR.
+// Falar (leitura): speechSynthesis em pt-BR. Nem todo navegador tem voz
+// em português (o Brave, por exemplo, não tem): sem voz pt-BR, o botão
+// "Ouvir" nasce desabilitado e explica, em vez de clicar e nada acontecer.
 // Ditar: SpeechRecognition/webkitSpeechRecognition em pt-BR — na prática
 // só funciona no Chrome/Edge (no Brave ele falha com erro "network").
 // Quando o reconhecimento não existe ou falha assim, o botão vira
@@ -18,10 +20,56 @@ function vozPtBR() {
       || null;
 }
 
+// Estado da leitura em voz: null = ainda verificando as vozes do
+// navegador, true = há voz em português, false = não há (ex.: Brave).
+let ouvirDisponivel = null;
+const TITULO_OUVIR_INDISPONIVEL = 'A leitura em voz em português não está disponível neste navegador. Ela funciona no Google Chrome.';
+
+function atualizarBotoesOuvir() {
+  document.querySelectorAll('[data-falar]').forEach((botao) => {
+    if (!botao.dataset || botao.dataset.falar === undefined) return;
+    if (ouvirDisponivel === false) {
+      if (!botao.disabled) botao.disabled = true;
+      const rotulo = '🔊 Ouvir indisponível neste navegador';
+      if (botao.textContent !== rotulo) botao.textContent = rotulo;
+      if (botao.title !== TITULO_OUVIR_INDISPONIVEL) botao.title = TITULO_OUVIR_INDISPONIVEL;
+    } else if (ouvirDisponivel === true) {
+      if (botao.disabled) botao.disabled = false;
+      const rotulo = '🔊 ' + (botao.dataset.rotuloOuvir || 'Ouvir');
+      if (botao.textContent !== rotulo) botao.textContent = rotulo;
+      if (botao.title) botao.title = '';
+    }
+  });
+}
+
+// As vozes podem demorar um instante para carregar: espera o evento
+// voiceschanged, com um prazo curto para decidir mesmo sem ele.
+function verificarVozOuvir() {
+  if (!('speechSynthesis' in window)) {
+    ouvirDisponivel = false;
+    atualizarBotoesOuvir();
+    return;
+  }
+  const decidir = () => {
+    ouvirDisponivel = !!vozPtBR();
+    atualizarBotoesOuvir();
+  };
+  if (window.speechSynthesis.getVoices().length) { decidir(); return; }
+  let decidido = false;
+  const umaVez = () => { if (!decidido) { decidido = true; decidir(); } };
+  if ('onvoiceschanged' in window.speechSynthesis) {
+    window.speechSynthesis.onvoiceschanged = umaVez;
+  }
+  setTimeout(umaVez, 1500);
+}
+
 function falar(texto) {
   const limpo = String(texto || '').trim();
   if (!limpo) return;
-  if (!('speechSynthesis' in window)) { alert('Este navegador não tem leitura em voz.'); return; }
+  if (!('speechSynthesis' in window) || ouvirDisponivel === false) {
+    alert('A leitura em voz em português não está disponível neste navegador. Ela funciona no Google Chrome.');
+    return;
+  }
   window.speechSynthesis.cancel();
   const fala = new SpeechSynthesisUtterance(limpo);
   fala.lang = 'pt-BR';
@@ -224,8 +272,15 @@ async function gravarPara(campo, botao) {
 }
 
 // Botão "Ouvir" para textos já exibidos na tela (usa data-falar; delegação de clique).
+// Sem voz em português no navegador, já nasce desabilitado e explicando.
 function botaoOuvir(texto, rotulo) {
-  return '<button type="button" class="secundario voz-btn" data-falar="' + escapeHtml(texto) + '">🔊 ' + escapeHtml(rotulo || 'Ouvir') + '</button>';
+  const nome = rotulo || 'Ouvir';
+  if (ouvirDisponivel === false) {
+    return '<button type="button" class="secundario voz-btn" disabled title="' + escapeHtml(TITULO_OUVIR_INDISPONIVEL) +
+      '" data-falar="' + escapeHtml(texto) + '" data-rotulo-ouvir="' + escapeHtml(nome) + '">🔊 Ouvir indisponível neste navegador</button>';
+  }
+  return '<button type="button" class="secundario voz-btn" data-falar="' + escapeHtml(texto) +
+    '" data-rotulo-ouvir="' + escapeHtml(nome) + '">🔊 ' + escapeHtml(nome) + '</button>';
 }
 
 document.addEventListener('click', (e) => {
@@ -258,11 +313,12 @@ function ativarVozNosCampos() {
   });
 }
 
-if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
+verificarVozOuvir();
 
 document.addEventListener('DOMContentLoaded', () => {
   ativarVozNosCampos();
-  // Reage a campos criados depois (ex.: áreas que aparecem após o login).
-  const observador = new MutationObserver(() => ativarVozNosCampos());
+  atualizarBotoesOuvir();
+  // Reage a campos e botões criados depois (ex.: áreas que aparecem após o login).
+  const observador = new MutationObserver(() => { ativarVozNosCampos(); atualizarBotoesOuvir(); });
   observador.observe(document.body, { childList: true, subtree: true });
 });

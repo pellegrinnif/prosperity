@@ -17,67 +17,46 @@
   <h1>Criar minha conta</h1>
 
   <div class="card boas-vindas">
-    <h2>Boas-vindas à Plataforma do Projeto Prosperidade</h2>
-    <p>Antes de começar seu cadastro, queremos compartilhar com você o propósito deste espaço.</p>
-    <p>O Projeto Prosperidade nasceu de uma observação simples: muitas vezes, os problemas que existem em uma comunidade já têm, muito perto dali, pessoas com habilidades, conhecimentos e recursos que poderiam ajudar a resolvê-los.</p>
-    <p>O que frequentemente falta não é capacidade — é conexão.</p>
-    <p>Esta plataforma foi criada justamente para ajudar a aproximar pessoas, projetos e iniciativas que desejam colaborar para melhorar o lugar onde vivem.</p>
-    <p>Aqui, acreditamos que a prosperidade não está apenas em grandes soluções distantes, mas também naquilo que pode surgir quando as pessoas se encontram, cooperam e colocam seus talentos a serviço de algo maior.</p>
-
-    <h3>Por que pedimos algumas informações no seu cadastro?</h3>
-    <p>Para que a plataforma possa funcionar de forma útil e significativa, precisamos conhecer um pouco sobre você.</p>
-    <p>As informações solicitadas têm um objetivo muito específico: ajudar a conectar você a projetos e iniciativas que podem se beneficiar das suas habilidades, interesses ou recursos.</p>
-    <p>Veja como cada informação será utilizada:</p>
-    <p><strong>Suas características e interesses</strong></p>
-    <p>Elas ajudam a compreender como você prefere participar e colaborar.</p>
-    <p><strong>O que você sabe e gosta de fazer</strong></p>
-    <p>Muitas iniciativas precisam exatamente de conhecimentos que você já possui — às vezes sem saber que você está por perto.</p>
-    <p><strong>Recursos que você pode oferecer</strong></p>
-    <p>Algumas pessoas podem contribuir com tempo, conhecimento, ferramentas, apoio ou experiência.</p>
-    <p><strong>Sua localização geográfica</strong></p>
-    <p>Este é um dos pontos mais importantes. A plataforma prioriza conectar pessoas e projetos que estejam na mesma região, para facilitar encontros, colaboração e impacto real no território.</p>
-    <p>Em outras palavras: queremos ajudar a aproximar problemas reais de soluções possíveis, no lugar onde a vida acontece.</p>
-
-    <h3>O que acontece depois do seu cadastro</h3>
-    <p>Após completar seu perfil, a plataforma poderá apresentar a você:</p>
-    <ul>
-      <li>projetos próximos da sua região</li>
-      <li>iniciativas que precisam de habilidades que você possui</li>
-      <li>oportunidades de colaboração</li>
-      <li>conexões com pessoas e instituições do seu território</li>
-    </ul>
-    <p>Você decide como e quando participar.</p>
-    <p>Sem pressão. Com propósito.</p>
+    <h2>Boas-vindas à Plataforma do Projeto Prosperidade 🌱</h2>
+    <p>Muitas vezes, o problema de uma comunidade já tem, bem perto, pessoas com habilidades e recursos para ajudar a resolver — o que falta é <strong>conexão</strong>. Conte o que você sabe fazer e onde você está: a plataforma aproxima você de projetos do seu território que precisam disso. Depois do cadastro, você vê projetos próximos e oportunidades de colaboração — e decide como e quando participar. Sem pressão, com propósito.</p>
   </div>
 
   <form id="form-cadastro" class="card">
     <p id="erro" class="erro"></p>
 
     <label for="nome">Nome completo *</label>
+    <p class="ajuda">É assim que você aparece para as pessoas dos projetos.</p>
     <input id="nome" type="text" required>
 
     <label for="email">E-mail *</label>
+    <p class="ajuda">É o seu acesso à conta. Avisos sobre os seus projetos só chegam se você autorizar nos consentimentos abaixo.</p>
     <input id="email" type="email" required>
 
     <label for="senha">Senha * (mínimo 6 caracteres)</label>
+    <p class="ajuda">Guarde bem: é a chave da sua conta.</p>
     <input id="senha" type="password" required minlength="6">
 
     <label for="telefone">Telefone (opcional)</label>
+    <p class="ajuda">Só se você quiser facilitar o contato com os projetos.</p>
     <input id="telefone" type="text" placeholder="(17) 99999-0000">
 
     <label for="localizacao_texto">Localização (bairro, cidade)</label>
+    <p class="ajuda">Um dos pontos mais importantes: a plataforma prioriza conectar pessoas e projetos da mesma região, para facilitar encontros e impacto real no território — onde a vida acontece.</p>
     <input id="localizacao_texto" type="text" placeholder="Centro, São José do Rio Preto">
 
-    <label for="latitude">Latitude (opcional — usada para encontrar projetos perto de você)</label>
+    <label for="latitude">Latitude (opcional)</label>
+    <p class="ajuda">Latitude e longitude ajudam a encontrar projetos num raio de até 1 km de você. Se não souber, deixe em branco.</p>
     <input id="latitude" type="number" step="any" placeholder="-20.8115">
 
     <label for="longitude">Longitude (opcional)</label>
     <input id="longitude" type="number" step="any" placeholder="-49.3755">
 
     <label for="habilidades">O que você sabe e gosta de fazer (uma por linha ou separadas por vírgula)</label>
+    <p class="ajuda">Muitas iniciativas precisam exatamente do que você já sabe — às vezes sem saber que você está por perto. Vale profissão e também o que você faz por gosto. Pode digitar, ditar por voz ou contar do seu jeito no bloco verde abaixo.</p>
     <textarea id="habilidades" data-lista="1" placeholder="pintor&#10;pedreiro&#10;bordado à mão"></textarea>
 
     <label for="recursos">Recursos que você pode oferecer (um por linha ou separados por vírgula)</label>
+    <p class="ajuda">Tempo, conhecimento, ferramentas, apoio, experiência — o que você pode ceder, doar ou compartilhar.</p>
     <textarea id="recursos" data-lista="1" placeholder="ferramentas&#10;pincéis"></textarea>
 
     <h3>Consentimentos</h3>

@@ -44,14 +44,18 @@ const campos = [
 ];
 
 const ouvintes = {};
+const botoesOuvirNaTela = [];
+const temporizadores = [];
 const sandbox = {
   console,
+  escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+  setTimeout: (fn) => { temporizadores.push(fn); return temporizadores.length; },
   window: {
     speechSynthesis: { getVoices: () => [], cancel() {}, speak() {} },
   },
   document: {
     body: {},
-    querySelectorAll() { return campos; },
+    querySelectorAll(seletor) { return seletor === '[data-falar]' ? botoesOuvirNaTela : campos; },
     createElement() { return fakeBotao(); },
     addEventListener(ev, fn) { (ouvintes[ev] = ouvintes[ev] || []).push(fn); },
   },
@@ -119,4 +123,46 @@ assert.strictEqual(campos[3].value, 'Olá mundo');
 ditar(campos[4], 'jardineiros');
 assert.strictEqual(campos[4].value, 'jardineiros');
 
-console.log('Teste voz headless OK: botões nos campos de lista e ditado como novo item por linha.');
+// 7. Sem voz em português (caso Brave): getVoices vazio e o prazo de
+// verificação vence — o botão "Ouvir" fica desabilitado e explicando.
+const botaoOuvirExistente = fakeBotao();
+botaoOuvirExistente.dataset = { falar: 'Texto do projeto', rotuloOuvir: 'Ouvir' };
+botaoOuvirExistente.textContent = '🔊 Ouvir';
+botoesOuvirNaTela.push(botaoOuvirExistente);
+temporizadores.forEach((fn) => fn()); // vence o prazo de 1,5s da verificação
+assert.strictEqual(botaoOuvirExistente.disabled, true, 'Ouvir deve desabilitar sem voz pt-BR');
+assert.ok(botaoOuvirExistente.textContent.includes('indisponível neste navegador'),
+  'rótulo deve explicar a indisponibilidade');
+assert.ok(botaoOuvirExistente.title.includes('Google Chrome'), 'title deve indicar onde funciona');
+const htmlIndisponivel = sandbox.botaoOuvir('Texto do projeto');
+assert.ok(htmlIndisponivel.includes('disabled'), 'botão novo já nasce desabilitado sem voz pt-BR');
+assert.ok(htmlIndisponivel.includes('indisponível neste navegador'));
+
+// 8. Com voz pt-BR (caso Chrome): o botão "Ouvir" nasce normal e clicável.
+const sandboxChrome = {
+  console,
+  escapeHtml: sandbox.escapeHtml,
+  setTimeout: () => 0,
+  window: {
+    speechSynthesis: {
+      getVoices: () => [{ lang: 'en-US' }, { lang: 'pt-BR' }],
+      cancel() {}, speak() {},
+    },
+  },
+  document: {
+    body: {},
+    querySelectorAll() { return []; },
+    createElement() { return fakeBotao(); },
+    addEventListener() {},
+  },
+  MutationObserver: class { observe() {} },
+  Event: class { constructor() {} },
+  alert: () => {},
+};
+vm.createContext(sandboxChrome);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voz.js'), 'utf8'), sandboxChrome);
+const htmlDisponivel = sandboxChrome.botaoOuvir('Texto do projeto');
+assert.ok(!htmlDisponivel.includes('disabled'), 'com voz pt-BR o Ouvir não pode nascer desabilitado');
+assert.ok(htmlDisponivel.includes('🔊 Ouvir'), 'rótulo normal do Ouvir com voz pt-BR');
+
+console.log('Teste voz headless OK: botões nos campos de lista, ditado como novo item por linha e Ouvir honesto sem voz pt-BR.');

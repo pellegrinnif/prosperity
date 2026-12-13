@@ -329,9 +329,17 @@ Decisão do Fernando: **imagem e mensagem de voz gravada entram no piloto; víde
 
 - **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, edição do projeto, conquista, chat e denúncia. O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Se o reconhecimento não existir ou falhar (erro "network"/"service-not-allowed", como no Brave), o botão vira **🎙 Gravar** e a voz gravada é transcrita pelo servidor; se isso também falhar, avisa e a digitação continua valendo.
 - **🎙 Falar item:** nos campos de lista — "O que você sabe e gosta de fazer" e recursos (cadastro e perfil) e habilidades/recursos necessários (novo projeto) — cada ditado acrescenta um **novo item numa nova linha**, em vez de colar o texto no meio do item anterior. Se o usuário ditar "pedreiro, pintor", viram duas linhas. Implementado em `public/voz.js` (campos marcados com `data-lista="1"`); teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
-- **🔊 Ouvir:** botão na descrição do projeto e nas conquistas lê o texto em voz (pt-BR).
+- **🔊 Ouvir:** botão na descrição do projeto e nas conquistas lê o texto em voz (pt-BR). Se o navegador não tiver voz em português (caso do Brave), o botão nasce **desabilitado** com o rótulo "Ouvir indisponível neste navegador" e a explicação de que funciona no Google Chrome — nada de clicar e nada acontecer (13 dez 2026).
 
 Pensado para os usuários previstos com deficiência visual, deficiência motora e analfabetos funcionais. Testar no navegador do Dell antes do piloto; Safari/Firefox têm suporte parcial ou nulo ao ditado.
+
+## Correções de interface (13 dez 2026)
+
+A partir dos testes no Dell:
+
+- **Chat em aba dedicada:** a página do projeto tem abas **Projeto** (dados, imagem, edição, participantes, conquistas, denúncia) e **Conversa** (chat com texto, foto e voz), grandes e tocáveis no celular, com troca sem recarregar. As mensagens só são buscadas quando a aba Conversa é aberta (e atualizadas a cada abertura). Quem não é dono nem participante aprovado não vê a barra de abas nem a conversa.
+- **Cadastro segmentado:** saiu o texto longo de boas-vindas; entrou uma apresentação curta no topo e orientações curtas junto a cada campo, no momento do preenchimento (por que pedimos localização, habilidades e recursos, o que acontece depois). Campos, consentimentos LGPD e o bloco "conte do seu jeito" + Organizar + voz continuam iguais.
+- **Imagem do projeto sem confusão:** o card do dono mostra a **imagem atual** em miniatura (ou avisa que o projeto ainda não tem imagem); o campo de arquivo se chama "Trocar por outra imagem" (ou "Enviar uma imagem"), e o botão Remover só aparece quando há imagem.
 
 ## Classificação CBO das habilidades (10 dez 2026)
 

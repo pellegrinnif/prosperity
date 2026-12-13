@@ -114,6 +114,27 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .abas button { margin-top: 0; }
 .abas button.ativa { background: var(--verde-escuro); }
 
+/* Abas da página do projeto (Projeto / Conversa): grandes e tocáveis */
+.abas-projeto { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.abas-projeto button {
+  flex: 1;
+  margin-top: 0;
+  padding: 0.9rem 1rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  background: var(--branco);
+  color: var(--verde);
+  border: 1px solid var(--verde);
+}
+.abas-projeto button.ativa {
+  background: var(--verde-escuro);
+  color: var(--branco);
+  border-color: var(--verde-escuro);
+}
+
+/* Orientação curta junto ao campo (cadastro segmentado) */
+.ajuda { color: var(--muted); font-size: 0.92rem; margin: 0.15rem 0 0.4rem; }
+
 .lista { list-style: none; padding: 0; margin: 0; }
 .lista li {
   background: var(--branco);
