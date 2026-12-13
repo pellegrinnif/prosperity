@@ -1,7 +1,8 @@
 // Teste da transcrição de áudio e do gancho de IA (sem banco, sem rede
 // de verdade): o fetch global é mockado para simular as respostas do
-// Gemini — sucesso, 404 de modelo inexistente (descida da lista de
-// modelos), falha HTTP e a garantia de que a chave nunca aparece no log.
+// Gemini — sucesso, 404 de modelo inexistente, timeout e erro de rede
+// (uma tentativa no modelo de reserva, no máximo 2), falha HTTP e a
+// garantia de que a chave nunca aparece no log.
 // A rota é exercitada de verdade (Express + multer em memória).
 // Rode com: node test/transcrever.test.js
 const assert = require('node:assert');
@@ -153,15 +154,73 @@ async function principal() {
     servidor.close();
   }
 
+  // --- Prazo padrão: 20s, configurável via GEMINI_TIMEOUT_MS ---
+  delete process.env.GEMINI_TIMEOUT_MS;
+  assert.strictEqual(ia.timeoutPadraoMs(), 20000);
+  process.env.GEMINI_TIMEOUT_MS = '45000';
+  assert.strictEqual(ia.timeoutPadraoMs(), 45000);
+  process.env.GEMINI_TIMEOUT_MS = 'abc';
+  assert.strictEqual(ia.timeoutPadraoMs(), 20000);
+  process.env.GEMINI_TIMEOUT_MS = '10';
+  assert.strictEqual(ia.timeoutPadraoMs(), 20000);
+  delete process.env.GEMINI_TIMEOUT_MS;
+
+  // Fetch que nunca responde: só rejeita quando o AbortController do
+  // prazo dispara — simula o timeout real ("This operation was aborted").
+  function fetchQueExpira(opcoes) {
+    return new Promise((resolve, reject) => {
+      opcoes.signal.addEventListener('abort', () => {
+        const erro = new Error('This operation was aborted');
+        erro.name = 'AbortError';
+        reject(erro);
+      });
+    });
+  }
+
+  // Timeout na primeira chamada -> tenta o modelo de reserva e consegue.
+  chamadasGemini = [];
+  responderGemini = (url, opcoes) => (url.includes('gemini-flash-lite-latest')
+    ? fetchQueExpira(opcoes)
+    : respostaGeminiOk('resposta da reserva'));
+  assert.strictEqual(await ia.chamarGemini('oi', { timeoutMs: 50 }), 'resposta da reserva');
+  assert.strictEqual(chamadasGemini.length, 2);
+  assert.ok(chamadasGemini[1].url.includes('/models/gemini-3.1-flash-lite:generateContent'));
+
+  // Timeout nas duas tentativas -> null (fallback), sem exceção e sem
+  // terceira tentativa.
+  chamadasGemini = [];
+  responderGemini = (url, opcoes) => fetchQueExpira(opcoes);
+  assert.strictEqual(await ia.chamarGemini('oi', { timeoutMs: 50 }), null);
+  assert.strictEqual(chamadasGemini.length, 2);
+
+  // Erro transitório de rede na primeira -> reserva responde.
+  chamadasGemini = [];
+  responderGemini = (url) => {
+    if (url.includes('gemini-flash-lite-latest')) throw new TypeError('fetch failed');
+    return respostaGeminiOk('resposta após erro de rede');
+  };
+  assert.strictEqual(await ia.chamarGemini('oi', { timeoutMs: 50 }), 'resposta após erro de rede');
+  assert.strictEqual(chamadasGemini.length, 2);
+
+  // 404 nos dois primeiros modelos -> null, no máximo 2 tentativas
+  // (não desce para o terceiro modelo da lista).
+  chamadasGemini = [];
+  responderGemini = () => respostaGeminiErro(404, '{"error":{"message":"model not found"}}');
+  assert.strictEqual(await ia.chamarGemini('oi', { timeoutMs: 50 }), null);
+  assert.strictEqual(chamadasGemini.length, 2);
+
   // Diagnóstico no log: status e modelo registrados, chave NUNCA.
   assert.ok(logsErro.some((l) => l.includes('HTTP 404') && l.includes('gemini-flash-lite-latest')));
   assert.ok(logsErro.some((l) => l.includes('HTTP 500')));
+  assert.ok(logsErro.some((l) => l.includes('Tempo esgotado') && l.includes('tentando o modelo de reserva')));
+  assert.ok(logsErro.some((l) => l.includes('Tempo esgotado') && l.includes('fallback')));
+  assert.ok(logsErro.some((l) => l.includes('Erro de rede')));
   assert.ok(!logsErro.join('\n').includes('chave-de-teste-nao-real'));
 
   console.error = consoleErrorOriginal;
   global.fetch = fetchOriginal;
   delete process.env.GEMINI_API_KEY;
-  console.log('Teste transcrição OK: 503/400/429/502, sucesso com IA mockada, descida de modelos no 404 e log sem a chave.');
+  console.log('Teste transcrição OK: 503/400/429/502, sucesso com IA mockada, reserva no 404/timeout/erro de rede, prazo configurável e log sem a chave.');
 }
 
 principal().catch((err) => {
