@@ -7,6 +7,10 @@ const { registrarAuditoria } = require('../audit');
 const { normalizar, normalizarLista, parseLista, textoOriginal } = require('../utils/normalize');
 const { sincronizarClassificacoes } = require('../utils/cbo');
 const { sincronizarCategorias } = require('../utils/recursos');
+const {
+  sanitizarEndereco, salvarEndereco, localizacaoCurta,
+  latitudeValida, longitudeValida,
+} = require('../utils/endereco');
 
 const router = express.Router();
 
@@ -60,6 +64,7 @@ router.post('/register', async (req, res) => {
     nome, email, senha, telefone, localizacao_texto, latitude, longitude,
     habilidades, competencias, recursos, consentimentos,
     habilidades_texto, recursos_texto,
+    endereco_texto, bairro, cidade, uf,
   } = req.body || {};
 
   if (!nome || !email || !senha) {
@@ -87,11 +92,15 @@ router.post('/register', async (req, res) => {
     const rec = parseLista(recursos);
     const senhaHash = await bcrypt.hash(String(senha), 10);
 
+    // Endereço com mapa (13 dez 2026): estruturado quando a tela manda;
+    // localizacao_texto continua sendo o resumo público ("Bairro,
+    // Cidade/UF") e é derivado do estruturado se não vier.
+    const endereco = sanitizarEndereco({ endereco_texto, bairro, cidade, uf });
     const valores = [
       nome, email, telefone || null, senhaHash,
-      localizacao_texto || null,
-      latitude === undefined || latitude === null || latitude === '' ? null : Number(latitude),
-      longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
+      localizacao_texto || localizacaoCurta(endereco || {}) || null,
+      latitudeValida(latitude),
+      longitudeValida(longitude),
       hab, comp, rec,
       normalizarLista(hab), normalizarLista(comp), normalizarLista(rec),
     ];
@@ -125,6 +134,12 @@ router.post('/register', async (req, res) => {
       );
     }
     const usuario = result.rows[0];
+    // Endereço estruturado em colunas próprias (migração
+    // db/migration-endereco.sql); sem ela, segue só com o resumo e as
+    // coordenadas, sem quebrar o cadastro.
+    if (endereco && await salvarEndereco(db, 'usuarios', usuario.id, endereco)) {
+      Object.assign(usuario, endereco);
+    }
 
     // Registra cada consentimento com IP e versão da política "1.0".
     for (const tipo of TIPOS_CONSENTIMENTO) {

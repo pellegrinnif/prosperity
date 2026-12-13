@@ -14,6 +14,7 @@ const reportsRoutes = require('./routes/reports');
 const extrairRoutes = require('./routes/extrair');
 const transcreverRoutes = require('./routes/transcrever');
 const publicoRoutes = require('./routes/publico');
+const enderecoRoutes = require('./routes/endereco');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -32,6 +33,7 @@ app.use('/api/reports', reportsRoutes);
 app.use('/api/extrair', extrairRoutes);
 app.use('/api/transcrever', transcreverRoutes);
 app.use('/api/publico', publicoRoutes);
+app.use('/api/endereco', enderecoRoutes);
 
 // Imagens dos projetos (upload local; ver routes/projects.js).
 const pastaUploads = path.join(__dirname, '..', 'uploads');

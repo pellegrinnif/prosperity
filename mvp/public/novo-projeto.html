@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Criar projeto — Plataforma Prosperidade</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 <body>
@@ -26,12 +27,7 @@
     <input id="imagem" type="file" accept="image/jpeg,image/png,image/webp">
     <img id="previa-imagem" class="previa-imagem" alt="Prévia da imagem escolhida" style="display:none">
     <p class="muted">Uma foto do lugar ou da ideia ajuda as pessoas a reconhecer o projeto. Se não escolher nenhuma, mostramos uma imagem padrão. Evite fotos com pessoas sem a autorização delas.</p>
-    <label for="localizacao_texto">Localização (bairro, cidade)</label>
-    <input id="localizacao_texto" type="text" placeholder="Centro, São José do Rio Preto">
-    <label for="latitude">Latitude (opcional)</label>
-    <input id="latitude" type="number" step="any" placeholder="-20.8115">
-    <label for="longitude">Longitude (opcional)</label>
-    <input id="longitude" type="number" step="any" placeholder="-49.3755">
+    <div id="endereco"></div>
     <label for="habilidades_necessarias">Habilidades necessárias</label>
     <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
     <textarea id="habilidades_necessarias"></textarea>
@@ -45,6 +41,8 @@
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
 <script src="/extracao.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/endereco.js"></script>
 <script>
 (async () => {
   await exigirLogin();
@@ -52,6 +50,11 @@
 
 const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
 const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+const campoEndereco = ativarCampoEndereco({
+  containerId: 'endereco',
+  rotulo: 'Onde o projeto acontece (endereço, bairro, cidade)',
+  ajuda: 'Digite e escolha um resultado da lista, ou marque o ponto no mapa. É assim que pessoas perto do projeto são recomendadas.',
+});
 
 // Prévia da imagem escolhida, antes de enviar.
 document.getElementById('imagem').addEventListener('change', (e) => {
@@ -65,17 +68,19 @@ document.getElementById('imagem').addEventListener('change', (e) => {
 document.getElementById('form-projeto').addEventListener('submit', async (e) => {
   e.preventDefault();
   mostrarErro('erro', '');
-  const lat = document.getElementById('latitude').value;
-  const lng = document.getElementById('longitude').value;
+  const endereco = campoEndereco.obter();
   try {
     // FormData para poder enviar a imagem junto (multipart).
     const dados = new FormData();
     dados.append('titulo', document.getElementById('titulo').value.trim());
     dados.append('descricao', document.getElementById('descricao').value.trim());
-    const localizacao = document.getElementById('localizacao_texto').value.trim();
-    if (localizacao) dados.append('localizacao_texto', localizacao);
-    if (lat !== '') dados.append('latitude', lat);
-    if (lng !== '') dados.append('longitude', lng);
+    if (endereco.localizacao_texto) dados.append('localizacao_texto', endereco.localizacao_texto);
+    if (endereco.endereco_texto) dados.append('endereco_texto', endereco.endereco_texto);
+    if (endereco.bairro) dados.append('bairro', endereco.bairro);
+    if (endereco.cidade) dados.append('cidade', endereco.cidade);
+    if (endereco.uf) dados.append('uf', endereco.uf);
+    if (endereco.latitude !== null) dados.append('latitude', endereco.latitude);
+    if (endereco.longitude !== null) dados.append('longitude', endereco.longitude);
     dados.append('habilidades_necessarias', JSON.stringify(blocoHabilidades.obter().itens));
     dados.append('habilidades_necessarias_texto', blocoHabilidades.obter().texto);
     dados.append('recursos_necessarios', JSON.stringify(blocoRecursos.obter().itens));

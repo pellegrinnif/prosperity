@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Projeto — Plataforma Prosperidade</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 <body>
@@ -43,13 +44,14 @@
 
   <div id="area-editar" class="card" style="display:none">
     <h2>Editar projeto</h2>
-    <p class="muted">Você é o dono deste projeto e pode alterar o título, a descrição, as habilidades e os recursos necessários.</p>
+    <p class="muted">Você é o dono deste projeto e pode alterar o título, a descrição, o endereço, as habilidades e os recursos necessários.</p>
     <p class="muted"><strong>As alterações valem para novos matches; quem já participa do projeto continua participando.</strong></p>
     <form id="form-editar">
       <label for="editar-titulo">Título *</label>
       <input id="editar-titulo" type="text" required>
       <label for="editar-descricao">Descrição *</label>
       <textarea id="editar-descricao" required></textarea>
+      <div id="endereco"></div>
       <label for="habilidades_necessarias">Habilidades necessárias</label>
       <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
       <textarea id="habilidades_necessarias"></textarea>
@@ -122,6 +124,8 @@
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
 <script src="/extracao.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/endereco.js"></script>
 <script>
 const id = new URLSearchParams(window.location.search).get('id');
 let eu = null;
@@ -150,6 +154,11 @@ function mostrarAba(aba) {
 // (só aparece para o dono, junto com o formulário).
 const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
 const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+const campoEndereco = ativarCampoEndereco({
+  containerId: 'endereco',
+  rotulo: 'Onde o projeto acontece (endereço, bairro, cidade)',
+  ajuda: 'Digite e escolha um resultado da lista, ou marque o ponto no mapa.',
+});
 
 async function carregar() {
   if (!id) { mostrarErro('erro', 'Projeto não informado.'); return; }
@@ -226,9 +235,11 @@ async function carregar() {
     // recarregar os dados por outro motivo.
     if (souDono) {
       document.getElementById('area-editar').style.display = 'block';
+      campoEndereco.atualizarMapa();
       if (!edicaoPreenchida) {
         document.getElementById('editar-titulo').value = projeto.titulo || '';
         document.getElementById('editar-descricao').value = projeto.descricao || '';
+        campoEndereco.definir(projeto);
         // Bloco único: caixa com o texto original salvo e chips atuais
         // (com CBO/categoria quando a classificação já existe).
         const cboPorTexto = {};
@@ -381,11 +392,19 @@ document.getElementById('form-editar').addEventListener('submit', async (e) => {
     return;
   }
   try {
+    const endereco = campoEndereco.obter();
     await api('/projects/' + id, {
       method: 'PUT',
       body: JSON.stringify({
         titulo,
         descricao,
+        localizacao_texto: endereco.localizacao_texto,
+        endereco_texto: endereco.endereco_texto,
+        bairro: endereco.bairro,
+        cidade: endereco.cidade,
+        uf: endereco.uf,
+        latitude: endereco.latitude,
+        longitude: endereco.longitude,
         habilidades_necessarias: blocoHabilidades.obter().itens,
         habilidades_necessarias_texto: blocoHabilidades.obter().texto,
         recursos_necessarios: blocoRecursos.obter().itens,

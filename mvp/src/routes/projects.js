@@ -13,6 +13,10 @@ const { normalizarLista, parseLista, textoOriginal } = require('../utils/normali
 const { sincronizarClassificacoesProjeto } = require('../utils/cbo');
 const { sincronizarCategorias } = require('../utils/recursos');
 const { pontuarMatch } = require('../utils/match');
+const {
+  sanitizarEndereco, salvarEndereco, localizacaoCurta,
+  latitudeValida, longitudeValida,
+} = require('../utils/endereco');
 
 const router = express.Router();
 
@@ -179,6 +183,15 @@ async function buscarProjeto(id) {
   return r.rows[0] || null;
 }
 
+// PRIVACIDADE (endereço com mapa, 13 dez 2026): o endereço exato do
+// projeto só volta para o dono (para reabrir a edição). Lista pública,
+// recomendados e detalhe para quem não é dono mostram só o resumo
+// (localizacao_texto: bairro, cidade/UF) — nunca rua e número.
+function semEnderecoExato(projeto) {
+  if (projeto) delete projeto.endereco_texto;
+  return projeto;
+}
+
 // O usuário é dono do projeto ou participante aprovado?
 async function ehParticipanteOuDono(projetoId, usuarioId) {
   const r = await db.query(
@@ -204,7 +217,7 @@ router.get('/', async (req, res) => {
     }
     sql += ' ORDER BY p.criado_em DESC';
     const r = await db.query(sql, params);
-    return res.json({ projetos: r.rows });
+    return res.json({ projetos: r.rows.map(semEnderecoExato) });
   } catch (err) {
     console.error('[projects list]', err.message);
     return res.status(500).json({ erro: 'Erro ao listar os projetos.' });
@@ -343,7 +356,7 @@ router.get('/recommended', autenticar, async (req, res) => {
         );
         const distancia = Number(p.distancia_km);
         return {
-          projeto: p,
+          projeto: semEnderecoExato(p),
           distancia_km: Number(distancia.toFixed(2)),
           score,
           motivo,
@@ -383,7 +396,7 @@ router.get('/mine', autenticar, async (req, res) => {
 // (JPG/PNG/WebP até 5 MB). Nos dois casos classifica habilidades (CBO) e
 // recursos (categorias) para o match graduado.
 router.post('/', autenticar, receberImagem, async (req, res) => {
-  const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto } = req.body || {};
+  const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto, endereco_texto, bairro, cidade, uf } = req.body || {};
   if (!titulo || !descricao) {
     if (req.file) apagarArquivoImagem(req.file.filename);
     return res.status(400).json({ erro: 'Título e descrição são obrigatórios.' });
@@ -394,11 +407,14 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
     const rec = parseListaFormulario(recursos_necessarios);
     const habTexto = textoOriginal(habilidades_necessarias_texto) ?? null;
     const recTexto = textoOriginal(recursos_necessarios_texto) ?? null;
+    // Endereço estruturado (13 dez 2026); localizacao_texto é o resumo
+    // público e é derivado do estruturado quando não vem.
+    const endereco = sanitizarEndereco({ endereco_texto, bairro, cidade, uf });
     const valores = [
       titulo, descricao, req.usuarioId,
-      localizacao_texto || null,
-      latitude === undefined || latitude === null || latitude === '' ? null : Number(latitude),
-      longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
+      localizacao_texto || localizacaoCurta(endereco || {}) || null,
+      latitudeValida(latitude),
+      longitudeValida(longitude),
       hab, rec, normalizarLista(hab), normalizarLista(rec),
     ];
     const base = `INSERT INTO projetos
@@ -422,6 +438,9 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
         params: valores },
     ]);
     const projeto = r.rows[0];
+    if (endereco && await salvarEndereco(db, 'projetos', projeto.id, endereco)) {
+      Object.assign(projeto, endereco);
+    }
     if (imagemPath && !projeto.imagem_path) apagarArquivoImagem(imagemPath);
     await classificarProjeto(projeto.id, hab, rec);
     return res.status(201).json({ projeto });
@@ -494,6 +513,7 @@ router.get('/:id', async (req, res) => {
       classificacoesProjeto = cp.rows;
       categoriasProjeto = cat.rows;
     } catch (e) { /* migração nova ainda não aplicada */ }
+    if (!ehDono) semEnderecoExato(projeto);
     return res.json({
       projeto,
       classificacoes_cbo: classificacoesProjeto,
@@ -526,7 +546,7 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
       if (req.file) apagarArquivoImagem(req.file.filename);
       return res.status(403).json({ erro: 'Somente o dono do projeto pode editá-lo.' });
     }
-    const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto, imagem_remover } = req.body || {};
+    const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto, imagem_remover, endereco_texto, bairro, cidade, uf } = req.body || {};
     // Mesma validação da criação: título e descrição não podem ficar vazios.
     if ((titulo !== undefined && !String(titulo).trim()) ||
         (descricao !== undefined && !String(descricao).trim())) {
@@ -545,12 +565,16 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
     const removerImagem = imagem_remover === true || imagem_remover === 'true';
     const novaImagem = req.file ? '/uploads/' + req.file.filename : null;
     const imagemFinal = novaImagem || (removerImagem ? null : projeto.imagem_path || null);
+    // Endereço estruturado (13 dez 2026): não enviado mantém o atual.
+    const endereco = sanitizarEndereco({ endereco_texto, bairro, cidade, uf });
     const valores = [
       titulo !== undefined ? String(titulo).trim() : projeto.titulo,
       descricao !== undefined ? String(descricao).trim() : projeto.descricao,
-      localizacao_texto !== undefined ? localizacao_texto : projeto.localizacao_texto,
-      latitude === undefined ? projeto.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
-      longitude === undefined ? projeto.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
+      localizacao_texto !== undefined
+        ? (localizacao_texto || localizacaoCurta(endereco || {}))
+        : (endereco ? localizacaoCurta(endereco) : projeto.localizacao_texto),
+      latitude === undefined ? projeto.latitude : latitudeValida(latitude),
+      longitude === undefined ? projeto.longitude : longitudeValida(longitude),
       hab, rec, normalizarLista(hab), normalizarLista(rec),
     ];
     const base = `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
@@ -577,6 +601,15 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
         params: [...valores, req.params.id] },
     ]);
     const atualizado = r.rows[0];
+    if (endereco) {
+      if (await salvarEndereco(db, 'projetos', atualizado.id, endereco)) {
+        Object.assign(atualizado, endereco);
+      }
+    } else {
+      for (const campo of ['endereco_texto', 'bairro', 'cidade', 'uf']) {
+        atualizado[campo] = projeto[campo] ?? null;
+      }
+    }
     if (novaImagem && atualizado.imagem_path !== novaImagem) apagarArquivoImagem(novaImagem);
     // Imagem trocada ou removida: apaga o arquivo anterior.
     if ((novaImagem || removerImagem) && projeto.imagem_path && projeto.imagem_path !== imagemFinal) {

@@ -1,7 +1,7 @@
 // Testes da página de rosto pública: derivação de cidade/UF do texto
 // livre, montagem do panorama e da vitrine (sem dado pessoal).
 const assert = require('assert');
-const { parseLocalizacao, montarPanorama, montarVitrine } = require('../src/utils/panorama');
+const { parseLocalizacao, localDeRegistro, montarPanorama, montarVitrine } = require('../src/utils/panorama');
 
 // --- parseLocalizacao ---
 assert.deepStrictEqual(parseLocalizacao('Centro, São José do Rio Preto'),
@@ -73,5 +73,38 @@ const muitos = Array.from({ length: 20 }, (_, i) => ({
   imagem_path: null, criado_em: '2026-12-01T00:00:00Z',
 }));
 assert.strictEqual(montarVitrine(muitos, [], 12).length, 12);
+
+// --- Endereço estruturado (13 dez 2026): cidade/UF/bairro têm
+// preferência; texto livre é a reserva dos cadastros antigos ---
+assert.deepStrictEqual(
+  localDeRegistro({ localizacao_texto: 'Centro, Rio Preto', bairro: 'Jardim Alto',
+    cidade: 'São José do Rio Preto', uf: 'SP' }),
+  { bairro: 'Jardim Alto', cidade: 'São José do Rio Preto', uf: 'SP' });
+assert.deepStrictEqual(
+  localDeRegistro({ localizacao_texto: 'Centro, Campinas/SP', bairro: null,
+    cidade: null, uf: null }),
+  { bairro: 'Centro', cidade: 'Campinas', uf: 'SP' });
+// UF estruturada inválida não conta como estado.
+assert.strictEqual(localDeRegistro({ cidade: 'X', uf: 'XX' }).uf, null);
+
+const p3 = montarPanorama({}, [
+  { localizacao_texto: null, cidade: 'São José do Rio Preto', uf: 'SP' },
+  { localizacao_texto: 'Centro, São José do Rio Preto/SP', cidade: null, uf: null },
+  { localizacao_texto: null, cidade: 'Campinas', uf: 'SP' },
+  'Mirassol/SP',
+]);
+assert.strictEqual(p3.cidades, 3); // Rio Preto (estruturado+texto = 1), Campinas, Mirassol
+assert.strictEqual(p3.estados, 1);
+
+const cartoesEstruturados = montarVitrine(
+  [{ titulo: 'horta', descricao: '', localizacao_texto: 'texto antigo',
+     bairro: 'Jardim Alto', cidade: 'São José do Rio Preto', uf: 'SP',
+     imagem_path: null, criado_em: '2026-12-13T10:00:00Z',
+     endereco_texto: 'Rua Secreta, 123' }],
+  []
+);
+assert.strictEqual(cartoesEstruturados[0].local, 'Jardim Alto · São José do Rio Preto · SP');
+assert.ok(!JSON.stringify(cartoesEstruturados).includes('Rua Secreta'),
+  'vitrine nunca expõe o endereço exato');
 
 console.log('panorama.test.js: OK');

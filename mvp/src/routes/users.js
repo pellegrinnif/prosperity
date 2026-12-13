@@ -10,6 +10,10 @@ const {
   confirmarOuCorrigir,
 } = require('../utils/cbo');
 const { sincronizarCategorias, listarCategorias } = require('../utils/recursos');
+const {
+  sanitizarEndereco, salvarEndereco, localizacaoCurta,
+  latitudeValida, longitudeValida,
+} = require('../utils/endereco');
 
 const router = express.Router();
 
@@ -58,26 +62,35 @@ async function buscarConsentimentos(usuarioId) {
 // GET /api/users/me — perfil sem senha_hash, com consentimentos.
 router.get('/me', autenticar, async (req, res) => {
   try {
-    let r;
-    try {
-      // Inclui o texto original do bloco único (13 dez 2026), para a
-      // caixa reabrir com o que a pessoa descreveu.
-      r = await db.query(
-        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
-                habilidades, competencias, recursos, habilidades_texto, recursos_texto,
-                idioma, ativo, criado_em, atualizado_em
-         FROM usuarios WHERE id = $1`,
-        [req.usuarioId]
-      );
-    } catch (e) {
-      if (e.code !== '42703') throw e; // migração do texto original não aplicada
-      r = await db.query(
-        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
-                habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em
-         FROM usuarios WHERE id = $1`,
-        [req.usuarioId]
-      );
-      if (r.rows[0]) { r.rows[0].habilidades_texto = null; r.rows[0].recursos_texto = null; }
+    // Inclui o texto original do bloco único e o endereço estruturado
+    // (13 dez 2026), para as caixas reabrirem com o que a pessoa salvou.
+    // Variantes conforme as migrações aplicadas (42703 = coluna ausente).
+    const base = `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                habilidades, competencias, recursos,`;
+    const fim = `idioma, ativo, criado_em, atualizado_em
+         FROM usuarios WHERE id = $1`;
+    let r = null;
+    let ultimoErro = null;
+    for (const meio of [
+      'habilidades_texto, recursos_texto, endereco_texto, bairro, cidade, uf,',
+      'habilidades_texto, recursos_texto,',
+      'endereco_texto, bairro, cidade, uf,',
+      '',
+    ]) {
+      try {
+        r = await db.query(`${base} ${meio} ${fim}`, [req.usuarioId]);
+        break;
+      } catch (e) {
+        if (e.code !== '42703') throw e;
+        ultimoErro = e;
+      }
+    }
+    if (!r) throw ultimoErro;
+    if (r.rows[0]) {
+      for (const campo of ['habilidades_texto', 'recursos_texto',
+        'endereco_texto', 'bairro', 'cidade', 'uf']) {
+        if (r.rows[0][campo] === undefined) r.rows[0][campo] = null;
+      }
     }
     if (r.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
     const usuario = aplicarCampoUnico(r.rows[0]);
@@ -104,7 +117,7 @@ router.get('/me', autenticar, async (req, res) => {
 
 // PUT /api/users/me — edita perfil (recalcula as colunas *_norm).
 router.put('/me', autenticar, async (req, res) => {
-  const { nome, telefone, localizacao_texto, latitude, longitude, habilidades, competencias, recursos, habilidades_texto, recursos_texto } = req.body || {};
+  const { nome, telefone, localizacao_texto, latitude, longitude, habilidades, competencias, recursos, habilidades_texto, recursos_texto, endereco_texto, bairro, cidade, uf } = req.body || {};
   try {
     const atual = await db.query('SELECT * FROM usuarios WHERE id = $1', [req.usuarioId]);
     if (atual.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
@@ -126,12 +139,17 @@ router.put('/me', autenticar, async (req, res) => {
     const habTexto = habilidades_texto === undefined ? (u.habilidades_texto ?? null) : textoOriginal(habilidades_texto);
     const recTexto = recursos_texto === undefined ? (u.recursos_texto ?? null) : textoOriginal(recursos_texto);
 
+    // Endereço estruturado (13 dez 2026): não enviado mantém o atual;
+    // localizacao_texto é derivado dele quando não vem explicitamente.
+    const endereco = sanitizarEndereco({ endereco_texto, bairro, cidade, uf });
     const valores = [
       nome !== undefined ? nome : u.nome,
       telefone !== undefined ? telefone : u.telefone,
-      localizacao_texto !== undefined ? localizacao_texto : u.localizacao_texto,
-      latitude === undefined ? u.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
-      longitude === undefined ? u.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
+      localizacao_texto !== undefined
+        ? (localizacao_texto || localizacaoCurta(endereco || {}))
+        : (endereco ? localizacaoCurta(endereco) : u.localizacao_texto),
+      latitude === undefined ? u.latitude : latitudeValida(latitude),
+      longitude === undefined ? u.longitude : longitudeValida(longitude),
       hab, comp, rec,
       normalizarLista(hab), normalizarLista(comp), normalizarLista(rec),
     ];
@@ -168,6 +186,17 @@ router.put('/me', autenticar, async (req, res) => {
       if (r.rows[0]) { r.rows[0].habilidades_texto = null; r.rows[0].recursos_texto = null; }
     }
     const usuario = aplicarCampoUnico(r.rows[0]);
+    // Endereço estruturado em colunas próprias; sem a migração, segue só
+    // com o resumo e as coordenadas (salvarEndereco devolve false).
+    if (endereco) {
+      if (await salvarEndereco(db, 'usuarios', req.usuarioId, endereco)) {
+        Object.assign(usuario, endereco);
+      }
+    } else {
+      for (const campo of ['endereco_texto', 'bairro', 'cidade', 'uf']) {
+        usuario[campo] = u[campo] ?? null;
+      }
+    }
     usuario.consentimentos = await buscarConsentimentos(req.usuarioId);
     // Classifica as habilidades pela CBO e os recursos por categoria
     // (mapa/dicionário + gancho de IA em segundo plano). Nunca quebra o

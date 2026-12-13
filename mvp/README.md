@@ -52,6 +52,7 @@ psql -d prosperidade -f db/seed.sql
 psql -d prosperidade -f db/migration-cbo.sql   # classificações CBO (pode rodar mais de uma vez)
 psql -d prosperidade -f db/migration-extracao-match.sql   # imagem, campo único, extração/match e mídia no chat (idempotente)
 psql -d prosperidade -f db/migration-texto-original.sql   # texto original do bloco único de habilidades/recursos (idempotente)
+psql -d prosperidade -f db/migration-endereco.sql   # endereço estruturado do autocomplete com mapa (idempotente)
 ```
 
 **Atualizando uma instalação que já existe** (ex.: o Dell, depois de um `git pull`): rode só a migração nova e reinicie o servidor — ela funde competências em habilidades, classifica os projetos e recursos já cadastrados e cria as colunas de mídia do chat, sem apagar nada:
@@ -59,7 +60,7 @@ psql -d prosperidade -f db/migration-texto-original.sql   # texto original do bl
 ```bash
 cd ~/Projetos/prosperity && git pull
 cd mvp
-psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-texto-original.sql
+psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-endereco.sql
 # pare o servidor com Ctrl+C e suba de novo:
 npm run dev
 ```
@@ -235,6 +236,7 @@ mvp/
     migration-cbo.sql  # tabela classificacoes_cbo + retropreenchimento (idempotente)
     migration-extracao-match.sql  # imagem do projeto, campo único, CBO do projeto, categorias de recursos, mídia no chat (idempotente)
     migration-texto-original.sql  # colunas do texto original do bloco único (idempotente)
+    migration-endereco.sql  # endereço estruturado (endereco_texto, bairro, cidade, uf) de usuários e projetos (idempotente)
   src/
     server.js    # Express + arquivos de public/ + API em /api
     db.js        # pool do PostgreSQL
@@ -247,7 +249,8 @@ mvp/
     utils/extracao.js   # extração de itens de texto livre (IA ou fallback determinístico)
     utils/recursos.js   # taxonomia de categorias de recursos + dicionário pt-BR
     utils/match.js      # pontuação graduada do match (CBO, categoria, palavra-chave)
-    utils/panorama.js   # página de rosto: cidade/UF do texto livre, panorama e vitrine sem dado pessoal
+    utils/panorama.js   # página de rosto: cidade/UF estruturados (texto livre como reserva), panorama e vitrine sem dado pessoal
+    utils/endereco.js   # endereço com mapa: parsing do Nominatim, cache/throttle, sanitização e gravação estruturada
     routes/
       auth.js       # cadastro + login (cadastro já classifica as habilidades pela CBO)
       users.js      # perfil + consentimentos + classificações CBO (GET/PUT /me/cbo)
@@ -256,10 +259,14 @@ mvp/
       transcrever.js # POST /api/transcrever (áudio gravado -> texto; em memória, nunca salvo)
       lgpd.js       # exportação (CBO, categorias, metadados de mídia) + exclusão (apaga classificações, categorias e arquivos de mídia)
       reports.js    # denúncias
+      publico.js    # página de rosto: panorama + vitrine (só leitura agregada)
+      endereco.js   # autocomplete e endereço reverso (ponte p/ o Nominatim, limite por IP)
   public/
     index.html  cadastro.html  login.html  projetos.html  projeto.html
     novo-projeto.html  perfil.html  termo-de-uso.html  politica-de-privacidade.html
-    style.css  app.js  voz.js  extracao.js  imagem-padrao.svg  logo.svg (favicon e cabeçalhos)
+    style.css  app.js  voz.js  extracao.js  endereco.js (campo de endereço com autocomplete e mapa)
+    imagem-padrao.svg  logo.svg (favicon e cabeçalhos)
+    vendor/leaflet/  # Leaflet 1.9.4 vendorado (JS+CSS+imagens+LICENSE, sem CDN)
   uploads/     # imagens públicas dos projetos (fora do Git; só .gitkeep)
   midia-chat/  # mídia PRIVADA do chat, nunca servida estaticamente (fora do Git)
   test/
@@ -269,6 +276,7 @@ mvp/
     voz-headless.js   # voz nos campos e na caixa do bloco único, sem navegador (node test/voz-headless.js)
     transcrever.test.js # transcrição e modelos de IA com fetch mockado (503/400/429/502/404)
     panorama.test.js    # página de rosto: localização, panorama e vitrine sem dado pessoal
+    endereco.test.js    # endereço com mapa: parsing do Nominatim simulado, sanitização, gravação com/sem migração
 ```
 
 ## Como funciona o match (graduado, 12 dez 2026)
@@ -441,18 +449,75 @@ e-mail, telefone ou id sai por elas):
 
 - `GET /api/publico/panorama` — projetos ativos (+ novos na semana),
   pessoas conectadas = usuários ativos (+ novas na semana), conquistas
-  do mês e no total, e cidades/estados derivados do texto livre de
-  localização de projetos e usuários ativos. Limitação: cidade/UF não
-  são estruturados ainda (endereço com mapa é o próximo incremento); a
-  derivação é conservadora — UF só quando a sigla aparece no fim do
-  texto ("São José do Rio Preto/SP"), então "estados" pode ficar 0
-  mesmo havendo cidades. Números honestos, mesmo pequenos no piloto.
+  do mês e no total, e cidades/estados de projetos e usuários ativos —
+  pela cidade/UF estruturados do endereço com mapa quando existirem, e
+  pelo texto livre de localização como reserva (cadastros antigos; a
+  derivação é conservadora: UF só quando a sigla aparece no fim do
+  texto, "São José do Rio Preto/SP"). Números honestos, mesmo pequenos
+  no piloto.
 - `GET /api/publico/vitrine` — até 12 cartões de propostas (projetos
   ativos recentes) e conquistas recentes, intercalados por data, com
   etiqueta Proposta/Conquista, imagem do projeto (ou a padrão), título,
   detalhe curto e bairro/cidade derivados. O texto da conquista já é
   público na rota de conquistas do projeto; nenhum participante é
   nomeado aqui.
+
+## Endereço com autocomplete e mapa (13 dez 2026)
+
+Pedido do Fernando, emendado logo após a página de rosto: na inclusão do
+endereço (cadastro, perfil, novo projeto e edição do projeto), digitar e
+ver a lista de locais correspondentes, mostrar o escolhido no mapa,
+começar pela localização da pessoa ou pelo mapa do país, e poder
+escolher direto no mapa. Componente reutilizável em `public/endereco.js`
+(`ativarCampoEndereco`), substituindo os campos antigos de
+localização/latitude/longitude digitados à mão.
+
+- **Autocomplete gratuito (OpenStreetMap/Nominatim):** digitar 3+ letras
+  (debounce de 600 ms, cache na sessão) busca em
+  `GET /api/endereco/buscar?q=...`; o **servidor** faz a ponte com o
+  Nominatim (`src/utils/endereco.js`): identificação adequada da
+  aplicação no User-Agent, cache de 10 minutos e throttle de
+  1 requisição/segundo, como pede a política de uso do serviço público,
+  mais limite de 30 consultas/minuto por IP na rota (pública, porque o
+  cadastro usa antes do login). Busca restrita ao Brasil, em pt-BR, até
+  6 resultados; lista tocável e navegável por teclado (setas, Enter,
+  Esc). Escolher preenche endereço, bairro, cidade, UF e o pino.
+- **Mapa (Leaflet vendorado):** Leaflet 1.9.4 em `public/vendor/leaflet/`
+  (JS, CSS, imagens e LICENSE — sem CDN em tempo de execução). Os
+  **tiles vêm do OpenStreetMap** e precisam de internet no navegador da
+  pessoa; sem internet, o mapa fica cinza, mas digitar e escolher da
+  lista continua funcionando. Pino arrastável e toque/clique para
+  posicionar; ao mover, busca o endereço reverso
+  (`GET /api/endereco/reverso?lat=...&lng=...`). Estado inicial: ponto
+  salvo, ou a localização da pessoa (só se a permissão já tiver sido
+  concedida, ou pelo botão "📍 Usar minha localização" — negar não
+  bloqueia nada), ou o mapa do Brasil.
+- **Nunca trava:** se o Nominatim falhar ou não achar, a pessoa digita o
+  endereço livre e/ou marca o ponto no mapa manualmente; sem o Leaflet,
+  digitar e escolher da lista basta.
+- **Dados estruturados:** `db/migration-endereco.sql` (idempotente)
+  acrescenta `endereco_texto`, `bairro`, `cidade` e `uf` a usuários e
+  projetos. `localizacao_texto` continua sendo o resumo público
+  ("Bairro, Cidade/UF"), derivado do estruturado quando não vem, e
+  latitude/longitude seguem alimentando o match por raio de 1 km. Sem a
+  migração, tudo funciona gravando só resumo + coordenadas (fallback
+  42703, padrão do projeto). O Panorama conta cidades/estados pelo
+  estruturado quando existe (texto livre como reserva). Exportação LGPD
+  inclui o endereço; a exclusão de conta o apaga.
+- **Privacidade:** o endereço exato da pessoa nunca é público — junto ao
+  campo vai a orientação "usamos para encontrar projetos perto de você;
+  seu endereço exato não aparece para ninguém". Vitrine/panorama só
+  bairro/cidade/UF agregados. O endereço exato do projeto só volta para
+  o dono (reabrir a edição); lista pública, recomendados e detalhe para
+  quem não é dono mostram só o resumo.
+- **Configuração:** `NOMINATIM_URL` no `.env` troca o serviço (padrão:
+  `https://nominatim.openstreetmap.org`); `NOMINATIM_CONTATO` (opcional)
+  entra no User-Agent. **Limite conhecido:** o Nominatim público é um
+  serviço compartilhado com política de uso restritiva (1 req/s, sem uso
+  pesado/comercial) — adequado ao piloto de custo zero; quando houver
+  patrocínio/parceria ou volume, migrar para instância própria do
+  Nominatim ou provedor pago é só apontar `NOMINATIM_URL`. Tiles do OSM
+  têm política parecida para uso intenso.
 
 ## O que está fora do MVP (não implementado, de propósito)
 

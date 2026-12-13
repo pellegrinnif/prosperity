@@ -11,8 +11,9 @@ const { montarPanorama, montarVitrine } = require('../utils/panorama');
 
 const router = express.Router();
 
-// imagem_path pode não existir se a migração não foi aplicada (42703);
-// nesse caso a vitrine usa a imagem padrão da tela.
+// imagem_path e bairro/cidade/uf podem não existir se as migrações não
+// foram aplicadas (42703); nesse caso a vitrine usa a imagem padrão da
+// tela e o bairro/cidade derivados do texto livre.
 async function consultarComFallback(tentativas) {
   let ultimoErro = null;
   for (const sql of tentativas) {
@@ -40,18 +41,26 @@ router.get('/panorama', async (req, res) => {
         (SELECT COUNT(*) FROM conquistas
           WHERE data_registro >= date_trunc('month', now())) AS conquistas_mes,
         (SELECT COUNT(*) FROM conquistas) AS conquistas_total`);
-    // Cidade/UF não são estruturados: derivamos do texto livre de
-    // localização de projetos ativos e usuários ativos (escala do piloto).
-    const locais = await db.query(`
-      SELECT localizacao_texto FROM projetos
+    // Cidade/UF estruturados (endereço com mapa, 13 dez 2026) quando a
+    // migração já rodou; o texto livre segue como reserva para cadastros
+    // antigos (utils/panorama.js decide registro a registro). Só
+    // bairro/cidade/UF — endereço exato nunca sai por aqui.
+    const locais = await consultarComFallback([
+      `SELECT localizacao_texto, bairro, cidade, uf FROM projetos
+        WHERE status = 'ativo'
+          AND (localizacao_texto IS NOT NULL OR cidade IS NOT NULL)
+       UNION ALL
+       SELECT localizacao_texto, bairro, cidade, uf FROM usuarios
+        WHERE ativo AND (localizacao_texto IS NOT NULL OR cidade IS NOT NULL)`,
+      `SELECT localizacao_texto, NULL AS bairro, NULL AS cidade, NULL AS uf
+         FROM projetos
         WHERE status = 'ativo' AND localizacao_texto IS NOT NULL
-      UNION ALL
-      SELECT localizacao_texto FROM usuarios
-        WHERE ativo AND localizacao_texto IS NOT NULL`);
-    const panorama = montarPanorama(
-      contagens.rows[0],
-      locais.rows.map((r) => r.localizacao_texto)
-    );
+       UNION ALL
+       SELECT localizacao_texto, NULL AS bairro, NULL AS cidade, NULL AS uf
+         FROM usuarios
+        WHERE ativo AND localizacao_texto IS NOT NULL`,
+    ]);
+    const panorama = montarPanorama(contagens.rows[0], locais.rows);
     return res.json({ panorama });
   } catch (err) {
     console.error('[publico panorama]', err.message);
@@ -63,21 +72,34 @@ router.get('/panorama', async (req, res) => {
 router.get('/vitrine', async (req, res) => {
   try {
     const projetos = await consultarComFallback([
-      `SELECT titulo, descricao, localizacao_texto, imagem_path, criado_em
+      `SELECT titulo, descricao, localizacao_texto, bairro, cidade, uf,
+              imagem_path, criado_em
          FROM projetos WHERE status = 'ativo'
          ORDER BY criado_em DESC LIMIT 8`,
-      `SELECT titulo, descricao, localizacao_texto, NULL AS imagem_path, criado_em
+      `SELECT titulo, descricao, localizacao_texto, NULL AS bairro,
+              NULL AS cidade, NULL AS uf, imagem_path, criado_em
+         FROM projetos WHERE status = 'ativo'
+         ORDER BY criado_em DESC LIMIT 8`,
+      `SELECT titulo, descricao, localizacao_texto, NULL AS bairro,
+              NULL AS cidade, NULL AS uf, NULL AS imagem_path, criado_em
          FROM projetos WHERE status = 'ativo'
          ORDER BY criado_em DESC LIMIT 8`,
     ]);
     const conquistas = await consultarComFallback([
       `SELECT c.descricao, c.data_registro, p.titulo AS projeto_titulo,
-              p.localizacao_texto, p.imagem_path
+              p.localizacao_texto, p.bairro, p.cidade, p.uf, p.imagem_path
          FROM conquistas c JOIN projetos p ON p.id = c.projeto_id
          WHERE p.status = 'ativo'
          ORDER BY c.data_registro DESC LIMIT 8`,
       `SELECT c.descricao, c.data_registro, p.titulo AS projeto_titulo,
-              p.localizacao_texto, NULL AS imagem_path
+              p.localizacao_texto, NULL AS bairro, NULL AS cidade,
+              NULL AS uf, p.imagem_path
+         FROM conquistas c JOIN projetos p ON p.id = c.projeto_id
+         WHERE p.status = 'ativo'
+         ORDER BY c.data_registro DESC LIMIT 8`,
+      `SELECT c.descricao, c.data_registro, p.titulo AS projeto_titulo,
+              p.localizacao_texto, NULL AS bairro, NULL AS cidade,
+              NULL AS uf, NULL AS imagem_path
          FROM conquistas c JOIN projetos p ON p.id = c.projeto_id
          WHERE p.status = 'ativo'
          ORDER BY c.data_registro DESC LIMIT 8`,

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Meu perfil — Plataforma Prosperidade</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 <body>
@@ -29,14 +30,7 @@
     <label for="telefone">Telefone</label>
     <input id="telefone" type="text">
 
-    <label for="localizacao_texto">Localização (bairro, cidade)</label>
-    <input id="localizacao_texto" type="text">
-
-    <label for="latitude">Latitude</label>
-    <input id="latitude" type="number" step="any">
-
-    <label for="longitude">Longitude</label>
-    <input id="longitude" type="number" step="any">
+    <div id="endereco"></div>
 
     <label for="habilidades">O que você sabe e gosta de fazer</label>
     <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens antes de salvar.</p>
@@ -72,6 +66,8 @@
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
 <script src="/extracao.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/endereco.js"></script>
 <script>
 const ROTULOS = {
   termo_uso: 'Aceite do Termo de Uso',
@@ -89,9 +85,7 @@ async function carregar() {
   document.getElementById('nome').value = eu.nome || '';
   document.getElementById('email').value = eu.email || '';
   document.getElementById('telefone').value = eu.telefone || '';
-  document.getElementById('localizacao_texto').value = eu.localizacao_texto || '';
-  document.getElementById('latitude').value = eu.latitude ?? '';
-  document.getElementById('longitude').value = eu.longitude ?? '';
+  campoEndereco.definir(eu);
   // Bloco único: caixa com o texto original salvo e chips atuais
   // (com CBO/categoria quando a classificação já existe).
   const cboPorTexto = {};
@@ -216,17 +210,20 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
   e.preventDefault();
   mostrarErro('erro', '');
   document.getElementById('ok').textContent = '';
-  const lat = document.getElementById('latitude').value;
-  const lng = document.getElementById('longitude').value;
+  const endereco = campoEndereco.obter();
   try {
     await api('/users/me', {
       method: 'PUT',
       body: JSON.stringify({
         nome: document.getElementById('nome').value.trim(),
         telefone: document.getElementById('telefone').value.trim(),
-        localizacao_texto: document.getElementById('localizacao_texto').value.trim(),
-        latitude: lat === '' ? null : Number(lat),
-        longitude: lng === '' ? null : Number(lng),
+        localizacao_texto: endereco.localizacao_texto,
+        endereco_texto: endereco.endereco_texto,
+        bairro: endereco.bairro,
+        cidade: endereco.cidade,
+        uf: endereco.uf,
+        latitude: endereco.latitude,
+        longitude: endereco.longitude,
         habilidades: blocoHabilidades.obter().itens,
         habilidades_texto: blocoHabilidades.obter().texto,
         recursos: blocoRecursos.obter().itens,
@@ -240,6 +237,11 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
 
 const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
 const blocoRecursos = ativarBlocoItens({ campoId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
+const campoEndereco = ativarCampoEndereco({
+  containerId: 'endereco',
+  rotulo: 'Onde você está (endereço, bairro, cidade)',
+  ajuda: 'Digite e escolha um resultado da lista, ou marque o ponto no mapa. É assim que encontramos projetos num raio de até 1 km de você.',
+});
 
 carregar();
 </script>

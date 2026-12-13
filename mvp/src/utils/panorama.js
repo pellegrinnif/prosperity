@@ -14,10 +14,11 @@ const UFS = new Set([
 
 // Interpreta o texto livre de localização ("Centro, São José do Rio Preto",
 // "São José do Rio Preto/SP", "Rio Preto - SP", "São José do Rio Preto").
-// Não há cidade/UF estruturados no schema (endereço com mapa é o próximo
-// incremento); a derivação é conservadora: UF só quando aparece como sigla
-// conhecida no fim, cidade é o último segmento antes da UF e bairro é o
-// primeiro segmento quando há vírgula. Sem texto, tudo null.
+// Reserva para cadastros antigos: desde o endereço com mapa (13 dez 2026),
+// cidade/UF/bairro estruturados têm preferência (ver localDeRegistro).
+// A derivação é conservadora: UF só quando aparece como sigla conhecida
+// no fim, cidade é o último segmento antes da UF e bairro é o primeiro
+// segmento quando há vírgula. Sem texto, tudo null.
 function parseLocalizacao(texto) {
   const limpo = String(texto || '').trim();
   if (!limpo) return { bairro: null, cidade: null, uf: null };
@@ -41,13 +42,31 @@ function chaveCidade(cidade, uf) {
   return (cidade || '').toLowerCase() + '|' + (uf || '');
 }
 
+// Bairro/cidade/UF de um registro: estruturado (endereço com mapa) quando
+// existir; senão, derivado do texto livre. Aceita a linha do banco
+// ({ localizacao_texto, bairro, cidade, uf }) ou só o texto (formato antigo).
+function localDeRegistro(registro) {
+  if (!registro || typeof registro === 'string') {
+    return parseLocalizacao(registro);
+  }
+  const doTexto = parseLocalizacao(registro.localizacao_texto);
+  const ufEstruturada = registro.uf && UFS.has(String(registro.uf).toUpperCase())
+    ? String(registro.uf).toUpperCase() : null;
+  return {
+    bairro: registro.bairro || doTexto.bairro,
+    cidade: registro.cidade || doTexto.cidade,
+    uf: ufEstruturada || doTexto.uf,
+  };
+}
+
 // Monta o objeto do dashboard a partir das contagens do banco e da lista
-// de textos de localização (projetos ativos + usuários ativos).
+// de localizações (projetos ativos + usuários ativos; linhas com
+// cidade/UF estruturados ou só o texto livre).
 function montarPanorama(contagens, localizacoes) {
   const cidades = new Set();
   const estados = new Set();
-  for (const texto of localizacoes || []) {
-    const { cidade, uf } = parseLocalizacao(texto);
+  for (const registro of localizacoes || []) {
+    const { cidade, uf } = localDeRegistro(registro);
     if (cidade) cidades.add(chaveCidade(cidade, uf));
     if (uf) estados.add(uf);
   }
@@ -76,7 +95,7 @@ function montarVitrine(projetos, conquistas, limite) {
   const max = limite || 12;
   const cartoes = [];
   for (const p of projetos || []) {
-    const { bairro, cidade, uf } = parseLocalizacao(p.localizacao_texto);
+    const { bairro, cidade, uf } = localDeRegistro(p);
     cartoes.push({
       tipo: 'proposta',
       titulo: truncar(p.titulo, 90),
@@ -87,7 +106,7 @@ function montarVitrine(projetos, conquistas, limite) {
     });
   }
   for (const c of conquistas || []) {
-    const { bairro, cidade, uf } = parseLocalizacao(c.localizacao_texto);
+    const { bairro, cidade, uf } = localDeRegistro(c);
     cartoes.push({
       tipo: 'conquista',
       titulo: truncar(c.projeto_titulo, 90),
@@ -101,4 +120,4 @@ function montarVitrine(projetos, conquistas, limite) {
   return cartoes.slice(0, max);
 }
 
-module.exports = { parseLocalizacao, montarPanorama, montarVitrine };
+module.exports = { parseLocalizacao, localDeRegistro, montarPanorama, montarVitrine };

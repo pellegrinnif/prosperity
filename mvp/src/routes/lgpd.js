@@ -11,26 +11,31 @@ const router = express.Router();
 // GET /api/lgpd/me/export — devolve todos os dados do usuário em JSON.
 router.get('/me/export', autenticar, async (req, res) => {
   try {
-    let usuario;
-    try {
-      // Inclui o texto original do bloco único (13 dez 2026); os projetos
-      // criados já vão completos via SELECT * abaixo.
-      usuario = await db.query(
-        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
-                habilidades, competencias, recursos, habilidades_texto, recursos_texto,
-                idioma, ativo, criado_em, atualizado_em
-         FROM usuarios WHERE id = $1`,
-        [req.usuarioId]
-      );
-    } catch (e) {
-      if (e.code !== '42703') throw e; // migração do texto original não aplicada
-      usuario = await db.query(
-        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
-                habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em
-         FROM usuarios WHERE id = $1`,
-        [req.usuarioId]
-      );
+    // Inclui o texto original do bloco único e o endereço estruturado
+    // (13 dez 2026); os projetos criados já vão completos via SELECT *
+    // abaixo (inclusive o endereço deles). Variantes conforme as
+    // migrações aplicadas (42703 = coluna ausente).
+    const base = `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                habilidades, competencias, recursos,`;
+    const fim = `idioma, ativo, criado_em, atualizado_em
+         FROM usuarios WHERE id = $1`;
+    let usuario = null;
+    let ultimoErro = null;
+    for (const meio of [
+      'habilidades_texto, recursos_texto, endereco_texto, bairro, cidade, uf,',
+      'habilidades_texto, recursos_texto,',
+      'endereco_texto, bairro, cidade, uf,',
+      '',
+    ]) {
+      try {
+        usuario = await db.query(`${base} ${meio} ${fim}`, [req.usuarioId]);
+        break;
+      } catch (e) {
+        if (e.code !== '42703') throw e;
+        ultimoErro = e;
+      }
     }
+    if (!usuario) throw ultimoErro;
     if (usuario.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
 
     const consentimentos = await db.query(
@@ -128,7 +133,9 @@ router.get('/me/export', autenticar, async (req, res) => {
 // DELETE /api/lgpd/me — anonimiza a conta (não apaga registros de auditoria).
 router.delete('/me', autenticar, async (req, res) => {
   try {
-    const anonimizar = (comTextoOriginal) => db.query(
+    // Apaga também o texto original do bloco único e o endereço
+    // estruturado (13 dez 2026), conforme as migrações aplicadas.
+    const anonimizar = (extras) => db.query(
       `UPDATE usuarios SET
          nome = 'Usuário removido',
          email = 'removido_' || $1 || '@anonimo.local',
@@ -138,20 +145,29 @@ router.delete('/me', autenticar, async (req, res) => {
          longitude = NULL,
          habilidades = '{}', competencias = '{}', recursos = '{}',
          habilidades_norm = '{}', competencias_norm = '{}', recursos_norm = '{}',
-         ${comTextoOriginal ? 'habilidades_texto = NULL, recursos_texto = NULL,' : ''}
+         ${extras}
          ativo = FALSE,
          atualizado_em = now()
        WHERE id = $1 RETURNING id`,
       [req.usuarioId]
     );
-    let r;
-    try {
-      // Apaga também o texto original do bloco único (13 dez 2026).
-      r = await anonimizar(true);
-    } catch (e) {
-      if (e.code !== '42703') throw e; // migração do texto original não aplicada
-      r = await anonimizar(false);
+    let r = null;
+    let ultimoErro = null;
+    for (const extras of [
+      'habilidades_texto = NULL, recursos_texto = NULL, endereco_texto = NULL, bairro = NULL, cidade = NULL, uf = NULL,',
+      'habilidades_texto = NULL, recursos_texto = NULL,',
+      'endereco_texto = NULL, bairro = NULL, cidade = NULL, uf = NULL,',
+      '',
+    ]) {
+      try {
+        r = await anonimizar(extras);
+        break;
+      } catch (e) {
+        if (e.code !== '42703') throw e;
+        ultimoErro = e;
+      }
     }
+    if (!r) throw ultimoErro;
     if (r.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
 
     // As classificações CBO e as categorias dos recursos são apagadas

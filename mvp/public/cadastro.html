@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cadastro — Plataforma Prosperidade</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
 <body>
@@ -41,16 +42,7 @@
     <p class="ajuda">Só se você quiser facilitar o contato com os projetos.</p>
     <input id="telefone" type="text" placeholder="(17) 99999-0000">
 
-    <label for="localizacao_texto">Localização (bairro, cidade)</label>
-    <p class="ajuda">Um dos pontos mais importantes: a plataforma prioriza conectar pessoas e projetos da mesma região, para facilitar encontros e impacto real no território — onde a vida acontece.</p>
-    <input id="localizacao_texto" type="text" placeholder="Centro, São José do Rio Preto">
-
-    <label for="latitude">Latitude (opcional)</label>
-    <p class="ajuda">Latitude e longitude ajudam a encontrar projetos num raio de até 1 km de você. Se não souber, deixe em branco.</p>
-    <input id="latitude" type="number" step="any" placeholder="-20.8115">
-
-    <label for="longitude">Longitude (opcional)</label>
-    <input id="longitude" type="number" step="any" placeholder="-49.3755">
+    <div id="endereco"></div>
 
     <label for="habilidades">O que você sabe e gosta de fazer</label>
     <p class="ajuda">Muitas iniciativas precisam exatamente do que você já sabe — às vezes sem saber que você está por perto. Vale profissão e também o que você faz por gosto. Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
@@ -93,9 +85,16 @@
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
 <script src="/extracao.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/endereco.js"></script>
 <script>
 const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
 const blocoRecursos = ativarBlocoItens({ campoId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
+const campoEndereco = ativarCampoEndereco({
+  containerId: 'endereco',
+  rotulo: 'Onde você está (endereço, bairro, cidade)',
+  ajuda: 'Um dos pontos mais importantes: a plataforma prioriza conectar pessoas e projetos da mesma região, para facilitar encontros e impacto real no território — onde a vida acontece. Digite e escolha um resultado da lista, ou marque o ponto no mapa.',
+});
 
 // O botão de cadastro só habilita após o aceite do Termo de Uso.
 const chkTermo = document.getElementById('c-termo_uso');
@@ -105,8 +104,7 @@ chkTermo.addEventListener('change', () => { btn.disabled = !chkTermo.checked; })
 document.getElementById('form-cadastro').addEventListener('submit', async (e) => {
   e.preventDefault();
   mostrarErro('erro', '');
-  const lat = document.getElementById('latitude').value;
-  const lng = document.getElementById('longitude').value;
+  const endereco = campoEndereco.obter();
   try {
     const { token } = await api('/auth/register', {
       method: 'POST',
@@ -115,9 +113,13 @@ document.getElementById('form-cadastro').addEventListener('submit', async (e) =>
         email: document.getElementById('email').value.trim(),
         senha: document.getElementById('senha').value,
         telefone: document.getElementById('telefone').value.trim() || undefined,
-        localizacao_texto: document.getElementById('localizacao_texto').value.trim() || undefined,
-        latitude: lat === '' ? undefined : Number(lat),
-        longitude: lng === '' ? undefined : Number(lng),
+        localizacao_texto: endereco.localizacao_texto || undefined,
+        endereco_texto: endereco.endereco_texto,
+        bairro: endereco.bairro,
+        cidade: endereco.cidade,
+        uf: endereco.uf,
+        latitude: endereco.latitude === null ? undefined : endereco.latitude,
+        longitude: endereco.longitude === null ? undefined : endereco.longitude,
         habilidades: blocoHabilidades.obter().itens,
         habilidades_texto: blocoHabilidades.obter().texto,
         recursos: blocoRecursos.obter().itens,
