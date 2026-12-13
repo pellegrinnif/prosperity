@@ -15,7 +15,15 @@
   --fundo: #f4f5f4;
   --branco: #fff;
   --erro: #b3261e;
-  --degrade-verde: linear-gradient(135deg, #159947 0%, #0b7a3e 100%);
+  /* Degradê dos banners (suavizado em 13 dez 2026, após validação no
+     Dell: o anterior, #159947 -> #0b7a3e, parecia sólido). Amplitude
+     maior, do verde luminoso ao esmeralda profundo, mantendo o texto
+     branco em contraste AA: branco sobre #128a42 = 4,43:1 (texto
+     grande/negrito do logo e do título) e sobre #0a6b36 = 6,63:1 e
+     #075c2e = 8,14:1 (texto pequeno da navegação e da frase, que
+     ficam sobre a metade mais escura). */
+  --degrade-verde: linear-gradient(100deg, #128a42 0%, #0a6b36 60%, #075c2e 100%);
+  --degrade-rosto: linear-gradient(125deg, #128a42 0%, #0a6b36 52%, #064e27 100%);
 }
 
 * { box-sizing: border-box; }
@@ -29,9 +37,28 @@ body {
 }
 
 header {
-  background: var(--degrade-verde);
+  /* Degradê + brilho suave no canto superior direito (só CSS, sem
+     imagem externa e sem animação): quebra a sensação de verde sólido
+     sem clarear a área do texto pequeno da navegação. */
+  background:
+    radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.13), transparent 55%),
+    var(--degrade-verde);
   color: var(--branco);
   padding: 0.8rem 1rem;
+  position: relative;
+  overflow: hidden;
+}
+/* Círculo decorativo translúcido, contido, no canto do cabeçalho. */
+header::after {
+  content: "";
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  right: -70px;
+  top: -140px;
+  pointer-events: none;
 }
 header .wrap {
   max-width: 900px;
@@ -40,6 +67,8 @@ header .wrap {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
+  position: relative;
+  z-index: 1;
 }
 header a.logo {
   color: var(--branco);
@@ -270,12 +299,48 @@ button.bloco-itens-voz {
 
 /* ===== Página de rosto (13 dez 2026) ===== */
 .rosto-topo {
-  background: var(--degrade-verde);
+  /* Degradê diagonal mais perceptível + dois brilhos suaves (branco no
+     canto superior direito, âmbar discreto no inferior esquerdo, na
+     linguagem do logo) e formas decorativas translúcidas nos cantos
+     livres — tudo CSS, sem imagem externa e sem animação. O texto fica
+     sobre a metade mais escura do degradê (contraste AA). */
+  background:
+    radial-gradient(circle at 88% -12%, rgba(255, 255, 255, 0.20), transparent 48%),
+    radial-gradient(circle at -8% 112%, rgba(232, 135, 58, 0.22), transparent 52%),
+    var(--degrade-rosto);
   color: var(--branco);
   border-radius: 20px;
   padding: 1.6rem 1.4rem 1.8rem;
   margin-bottom: 1.4rem;
+  position: relative;
+  overflow: hidden;
 }
+/* Anel decorativo no canto superior direito. */
+.rosto-topo::before {
+  content: "";
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  right: -110px;
+  top: -170px;
+  pointer-events: none;
+}
+/* Folha decorativa translúcida no canto inferior direito. */
+.rosto-topo::after {
+  content: "";
+  position: absolute;
+  width: 170px;
+  height: 170px;
+  background: rgba(227, 242, 231, 0.13);
+  border-radius: 0 62% 0 62%;
+  transform: rotate(-18deg);
+  right: -45px;
+  bottom: -85px;
+  pointer-events: none;
+}
+.rosto-topo > * { position: relative; z-index: 1; }
 .rosto-marca { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 1.1rem; }
 .rosto-marca img { width: 64px; height: 64px; }
 .rosto-marca .nome { font-weight: 800; font-size: 1.35rem; line-height: 1.15; }

@@ -84,25 +84,31 @@ function bairroDoEndereco(address) {
     address.city_district || address.district, 120);
 }
 
-// Endereço formatado para guardar/mostrar: "Rua X, 123 - Bairro,
-// Cidade/UF, 15000-000". Sem rua (ponto no mapa em área rural, por
-// exemplo), monta com o que houver; sem nada, usa o display_name.
-function montarEndereco(address, displayName) {
-  const a = address || {};
-  const rua = textoLimpo(a.road || a.pedestrian || a.footway || a.path);
-  const numero = textoLimpo(a.house_number);
-  const bairro = bairroDoEndereco(a);
-  const cidade = cidadeDoEndereco(a);
-  const uf = ufDoEndereco(a);
-  const cep = textoLimpo(a.postcode);
+// Monta o endereço formatado a partir das partes já conhecidas:
+// "Rua X, 123, Bairro - Cidade/UF - 15000-000". Parte ausente é omitida.
+function formatarEndereco({ logradouro, numero, bairro, cidade, uf, cep } = {}) {
   const partes = [];
-  if (rua) partes.push(numero ? `${rua}, ${numero}` : rua);
+  if (logradouro) partes.push(numero ? `${logradouro}, ${numero}` : logradouro);
   if (bairro && bairro !== cidade) partes.push(bairro);
   if (cidade) partes.push(uf ? `${cidade}/${uf}` : cidade);
   else if (uf) partes.push(uf);
   if (cep) partes.push(cep);
-  const montado = partes.join(' - ').replace(' - ', ', ');
-  return textoLimpo(montado, 500) || textoLimpo(displayName, 500);
+  return textoLimpo(partes.join(' - ').replace(' - ', ', '), 500);
+}
+
+// Endereço formatado para guardar/mostrar a partir do bloco address do
+// Nominatim. Sem rua (ponto no mapa em área rural, por exemplo), monta
+// com o que houver; sem nada, usa o display_name.
+function montarEndereco(address, displayName) {
+  const a = address || {};
+  return formatarEndereco({
+    logradouro: textoLimpo(a.road || a.pedestrian || a.footway || a.path),
+    numero: textoLimpo(a.house_number),
+    bairro: bairroDoEndereco(a),
+    cidade: cidadeDoEndereco(a),
+    uf: ufDoEndereco(a),
+    cep: textoLimpo(a.postcode),
+  }) || textoLimpo(displayName, 500);
 }
 
 // Um item da busca do Nominatim -> formato da nossa tela/API.
@@ -116,6 +122,9 @@ function parseResultado(item) {
   return {
     rotulo: textoLimpo(item.display_name, 300) || montarEndereco(address),
     endereco: montarEndereco(address, item.display_name),
+    logradouro: textoLimpo(
+      address.road || address.pedestrian || address.footway || address.path),
+    numero: textoLimpo(address.house_number),
     bairro: bairroDoEndereco(address),
     cidade: cidadeDoEndereco(address),
     uf: ufDoEndereco(address),
@@ -239,12 +248,93 @@ async function chamarNominatim(caminho, params, fetchImpl) {
   return valor;
 }
 
-// Busca de endereços no Brasil (autocomplete). Devolve até 6 resultados
-// já no nosso formato; lança erro em falha do serviço (a rota traduz
-// para mensagem amigável e a tela segue manual).
-async function buscarEnderecos(consulta, opcoes = {}) {
-  const q = textoLimpo(consulta, 200);
-  if (!q || q.length < 3) return [];
+// ---- Número do logradouro digitado pela pessoa (13 dez 2026) ----
+//
+// Caso real da validação no Dell: "avenida miguel damha, 2001" não
+// retornava resultado útil — o Nominatim nem sempre acha o endereço
+// com o número no formato digitado (e o número exato pode nem estar
+// mapeado no OpenStreetMap). Tratamento: detectar o número, buscar
+// primeiro como digitado (se o serviço devolver o número exato, ele
+// vence); se não vier nada útil, buscar o logradouro sem o número e
+// compor o endereço final com o número que a pessoa digitou. O pino
+// fica no logradouro e a tela orienta arrastar para o ponto exato.
+
+// Token de número: "2001", "2001A" ou com milhar "2.001". CEP
+// ("15015-300") não casa: os padrões exigem separador antes e fim,
+// vírgula ou " - " depois — nunca "-dígito" colado.
+const TOKEN_NUMERO = String.raw`(\d{1,3}(?:\.\d{3})+[a-zA-Z]?|\d{1,6}[a-zA-Z]?)`;
+
+function limparSemNumero(texto) {
+  return texto
+    .replace(/\s+/g, ' ')
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,/g, ',')
+    .replace(/^[\s,;-]+|[\s,;-]+$/g, '')
+    .trim();
+}
+
+// Separa o número do logradouro do texto digitado.
+// Devolve { numero, semNumero }: numero null quando não há número
+// reconhecível (aí semNumero é o próprio texto). Padrões, nesta ordem:
+//   "av. X nº 2001" / "rua X, n. 2001"  (marcador nº/n°/n.)
+//   "rua X, 2001" / "rua X, 2001 - Bairro" / "rua X, 2001, Bairro, Cidade"
+//   "2001 avenida X" / "2001, avenida X"  (número no começo)
+//   "avenida X 2001"  (número solto no fim; exige 2+ palavras antes e
+//     a palavra anterior não pode ser sigla de rodovia/UF, p/ não
+//     mutilar "Rodovia BR 153" — e mesmo assim a busca original vai
+//     primeiro, então o risco é só o de uma segunda tentativa)
+function extrairNumeroLogradouro(consulta) {
+  const texto = textoLimpo(consulta, 200);
+  if (!texto) return { numero: null, semNumero: texto };
+  const padroes = [
+    new RegExp(String.raw`(?:^|[\s,;])(?:n[º°]\.?|n\.)\s*` + TOKEN_NUMERO +
+      String.raw`(?=$|[\s,;]|\s+-\s)`, 'i'),
+    new RegExp(String.raw`,\s*` + TOKEN_NUMERO +
+      String.raw`(?=$|\s*[,;]|\s+-\s|\s+-[^\d\s])`, 'i'),
+    new RegExp(String.raw`^` + TOKEN_NUMERO + String.raw`[\s,]+(?=[a-zà-ÿ])`, 'i'),
+    new RegExp(String.raw`\s` + TOKEN_NUMERO + String.raw`$`, 'i'),
+  ];
+  for (let i = 0; i < padroes.length; i++) {
+    const m = texto.match(padroes[i]);
+    if (!m) continue;
+    const numero = m[1].replace(/\./g, '').toUpperCase();
+    const semNumero = limparSemNumero(
+      texto.slice(0, m.index) + ' ' + texto.slice(m.index + m[0].length));
+    // O que sobra precisa continuar sendo um lugar buscável.
+    if (!/[a-zà-ÿ]/i.test(semNumero) || semNumero.length < 3) continue;
+    if (i === 2 && semNumero.split(' ').length < 2) continue; // começo
+    if (i === 3) { // solto no fim: proteções contra nome de via
+      const palavras = semNumero.split(' ');
+      const anterior = palavras[palavras.length - 1];
+      if (palavras.length < 2) continue;
+      // "Rodovia BR 153" / "SP 310": sigla de rodovia não é logradouro.
+      if (anterior.toUpperCase() === 'BR' || UFS.has(anterior.toUpperCase())) continue;
+      if (/^\d+$/.test(anterior)) continue;
+    }
+    return { numero, semNumero };
+  }
+  return { numero: null, semNumero: texto };
+}
+
+// Compõe o endereço final com o número digitado quando o resultado do
+// Nominatim é só o logradouro (sem house_number): "Avenida Miguel
+// Damha, 2001, Bairro - Cidade/UF". Marca numero_informado para a tela
+// avisar que o pino está no logradouro. Não mexe quando o serviço já
+// trouxe número (exato ou não) nem quando o número já faz parte do
+// nome da via ("BR-153", "Rua Projetada 2") — nada de duplicar.
+function comporEnderecoComNumero(resultado, numero) {
+  if (!resultado || !numero || !resultado.logradouro || resultado.numero) {
+    return resultado;
+  }
+  const noNome = new RegExp(
+    String.raw`(?:^|[^\d])` + numero.replace(/[a-zA-Z]$/, '') + String.raw`(?:[^\d]|$)`);
+  if (noNome.test(resultado.logradouro)) return resultado;
+  const endereco = formatarEndereco({ ...resultado, numero });
+  if (!endereco) return resultado;
+  return { ...resultado, endereco, rotulo: endereco, numero_informado: numero };
+}
+
+async function consultarBusca(q, fetchImpl) {
   const json = await chamarNominatim('search', {
     q,
     format: 'jsonv2',
@@ -252,9 +342,32 @@ async function buscarEnderecos(consulta, opcoes = {}) {
     limit: '6',
     countrycodes: 'br',
     'accept-language': 'pt-BR',
-  }, opcoes.fetchImpl);
+  }, fetchImpl);
   const lista = Array.isArray(json) ? json : [];
   return lista.map(parseResultado).filter(Boolean);
+}
+
+// Busca de endereços no Brasil (autocomplete). Devolve até 6 resultados
+// já no nosso formato; lança erro em falha do serviço (a rota traduz
+// para mensagem amigável e a tela segue manual).
+async function buscarEnderecos(consulta, opcoes = {}) {
+  const q = textoLimpo(consulta, 200);
+  if (!q || q.length < 3) return [];
+  const { numero, semNumero } = extrairNumeroLogradouro(q);
+  let resultados = await consultarBusca(q, opcoes.fetchImpl);
+  // Com número digitado e nada útil (vazio ou nenhum logradouro),
+  // tenta o logradouro sem o número — o número volta na composição.
+  const util = resultados.some((r) => r.logradouro);
+  if (numero && !util && semNumero && semNumero !== q && semNumero.length >= 3) {
+    const segunda = await consultarBusca(semNumero, opcoes.fetchImpl);
+    if (segunda.length) resultados = segunda;
+  }
+  if (numero) {
+    resultados = resultados.map((r) => comporEnderecoComNumero(r, numero));
+    // Resultado com o número exato mapeado vem primeiro.
+    resultados.sort((a, b) => (b.numero === numero) - (a.numero === numero));
+  }
+  return resultados;
 }
 
 // Endereço reverso (pino arrastado/tocado no mapa). Null se não achar.
@@ -284,6 +397,8 @@ module.exports = {
   localizacaoCurta,
   sanitizarEndereco,
   salvarEndereco,
+  extrairNumeroLogradouro,
+  comporEnderecoComNumero,
   buscarEnderecos,
   reverterEndereco,
   // Só para os testes: limpa cache/throttle entre cenários.

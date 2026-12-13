@@ -48,7 +48,7 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     '<p class="ajuda">Usamos para encontrar projetos perto de você; seu endereço exato não aparece para ninguém.</p>' +
     '<div class="endereco-busca">' +
     '<input id="' + containerId + '-busca" type="text" autocomplete="off" ' +
-    'placeholder="Digite rua, bairro ou cidade…" role="combobox" ' +
+    'placeholder="Digite rua e número, bairro ou cidade…" role="combobox" ' +
     'aria-expanded="false" aria-controls="' + containerId + '-resultados" ' +
     'aria-autocomplete="list">' +
     '<ul id="' + containerId + '-resultados" class="endereco-resultados" ' +
@@ -171,6 +171,13 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     fecharLista();
     if (moverMapa !== false) mostrarPino(r.latitude, r.longitude, 16);
     atualizarStatus();
+    // Número digitado que o mapa não tinha mapeado: ele já entrou no
+    // endereço guardado (r.endereco), mas o pino está no logradouro.
+    if (r.numero_informado) {
+      const onde = resumo();
+      dizer('📍 ' + (onde ? onde + ' — ' : '') + 'número ' + r.numero_informado +
+        ' guardado. O pino está no logradouro: arraste para o ponto exato, se precisar.');
+    }
   }
 
   // ---- Autocomplete ----

@@ -19,7 +19,7 @@ tela de conversa (chat) e referência do logo.
 
 | Papel | Cor | Uso |
 |---|---|---|
-| Verde principal | `#159947` → `#0B7A3E` (degradê) | cabeçalhos, tela de apresentação, botões secundários |
+| Verde principal | `#128A42` → `#0A6B36` → `#075C2E` (degradê; banner de boas-vindas até `#064E27`) | cabeçalhos, tela de apresentação, botões secundários |
 | Verde claro | `#E3F2E7` | balões próprios no chat, fundos de destaque suave |
 | Âmbar/terracota | `#E8873A` | botão principal (Criar conta), logo, ícones de destaque |
 | Cinza de fundo | `#F4F5F4` | fundo geral das telas internas |
@@ -29,6 +29,15 @@ tela de conversa (chat) e referência do logo.
 Ajustar os tons finais na implementação garantindo contraste AA para texto
 (botão âmbar com texto branco grande; texto pequeno sempre em cinza escuro
 ou verde escuro sobre fundo claro).
+
+Refino de 13 dez 2026 (validação no Dell): o degradê original
+(`#159947 → #0B7A3E`) parecia verde sólido. Amplitude maior, do verde
+luminoso ao esmeralda profundo, com brilhos suaves e formas decorativas
+translúcidas (anel e folha) só em CSS nos cantos livres do banner de
+boas-vindas, e versão contida no cabeçalho interno. Sem imagem externa,
+sem animação. Contraste do texto branco: 4,43:1 sobre o verde luminoso
+(texto grande/negrito), 6,63:1 e 8,14:1 sobre os tons onde ficam a
+frase e a navegação.
 
 ## Logo
 

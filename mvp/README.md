@@ -436,7 +436,12 @@ Identidade aprovada em `docs/identidade-visual.md` (mockups em
 botões principais e no logo (duas mãos sustentando uma casa,
 `public/logo.svg`, também favicon), fundo cinza suave e cartões brancos
 em todas as telas. Sem fonte externa nem CDN; botões grandes e
-contraste AA para texto.
+contraste AA para texto. Na validação no Dell (13 dez 2026) o verde
+dos banners parecia sólido: o degradê ganhou amplitude
+(`#128a42 → #0a6b36 → #075c2e` no cabeçalho; até `#064e27` no banner
+de boas-vindas), com brilhos e formas decorativas translúcidas só em
+CSS (sem imagem externa, sem animação), mantendo o texto branco em
+contraste AA sobre a metade mais escura.
 
 Quem não está logado vê a página de rosto: boas-vindas com Criar conta /
 Já tenho conta, o dashboard **Panorama hoje** e a vitrine **Acontecendo
@@ -482,6 +487,16 @@ localização/latitude/longitude digitados à mão.
   cadastro usa antes do login). Busca restrita ao Brasil, em pt-BR, até
   6 resultados; lista tocável e navegável por teclado (setas, Enter,
   Esc). Escolher preenche endereço, bairro, cidade, UF e o pino.
+  **Número do logradouro:** "avenida miguel damha, 2001" (também sem
+  vírgula, com "nº" ou número no começo) é detectado no servidor
+  (`extrairNumeroLogradouro`): busca primeiro como digitado — se o
+  Nominatim devolver o número exato mapeado, ele vence e vem primeiro
+  na lista; se não vier nada útil, busca o logradouro sem o número e
+  compõe o endereço final com o número digitado
+  (`numero_informado`), avisando na tela que o pino está no
+  logradouro e pode ser arrastado para o ponto exato. Nome de via com
+  número ("Rodovia BR 153", "Rua 15 de Novembro") e CEP não são
+  confundidos com número de logradouro.
 - **Mapa (Leaflet vendorado):** Leaflet 1.9.4 em `public/vendor/leaflet/`
   (JS, CSS, imagens e LICENSE — sem CDN em tempo de execução). Os
   **tiles vêm do OpenStreetMap** e precisam de internet no navegador da
