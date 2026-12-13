@@ -373,7 +373,45 @@ Como funciona (`src/utils/cbo.js`, tabela `classificacoes_cbo` — ver `db/migra
 | biólogo | 2211-05 | Biólogo | CBO 2002 (MTE) — confirmado em lei municipal de Domingos Martins e manual CNES |
 | nutricionista | 2237-10 | Nutricionista | CBO 2002 (MTE) — confirmado em lei municipal de Domingos Martins e manual CNES |
 
-**Fora do mapa de propósito:** "professor" (a CBO não tem um código genérico — varia por nível e área, ex.: 2312-10, 2331-20, 2344-10); competências que não são ocupações ("pintura", "alvenaria", "culinária", "botânica"); e "fiscal sanitário" (código ambíguo). Esses ficam sem código até que o Fernando revise o mapa ou a IA sugira — e o usuário pode corrigir manualmente no perfil.
+### Ampliação de 13 dez 2026 (artes/eventos e outras ocupações comunitárias)
+
+Motivo: teste real no Dell com as habilidades de um projeto de ação beneficente de Natal ("cantores, atores e dançarinos, canto, atuação como ator, execução musical, realização de serviços gerais… montadores de palco e infraestrutura de som…") — todos os itens saíram sem código no caminho determinístico, porque o mapa só tinha 12 ocupações e só casava o nome exato da ocupação. Entraram as ocupações abaixo (código verificado em fonte que cita a CBO), sinônimos e formas de ação inequívocas e a correspondência por contenção.
+
+| Habilidade/competência | Código CBO | Título oficial | Fonte |
+|---|---|---|---|
+| cantor(a) | 2627-05 | Músico intérprete cantor | CBO 2002 — tabela CBO reproduzida e CodeSystem BRCBO (saúde.gov.br) |
+| ator, atriz | 2625-05 | Ator | CBO 2002 — tabela CBO reproduzida e CodeSystem BRCBO (saúde.gov.br) |
+| dançarino(a) | 3761-10 | Dançarino popular | CBO 2002 — tabela CBO reproduzida e lista CBO da Prefeitura de Maringá |
+| bailarino(a) | 2628-10 | Bailarino (exceto danças populares) | CBO 2002 — tabela CBO reproduzida e CodeSystem BRCBO |
+| músico, instrumentista | 2627-10 | Músico intérprete instrumentista | CBO 2002 — tabela CBO reproduzida e CodeSystem BRCBO |
+| professor de dança | 2628-30 | Professor de dança | CBO 2002 — tabela CBO reproduzida |
+| cenotécnico, montador de palco | 3742-05 | Cenotécnico | CBO 2002 — plano de carreira UFAM (código CBO do cargo) e ato de credenciamento do Theatro Municipal de SP (técnico cênico) |
+| técnico de som, operador de áudio/som | 3741-05 | Técnico em gravação de áudio | CBO 2002, família 3741 (técnicos em áudio) — perfil ocupacional CBO (opera sonorização ao vivo) e convenções coletivas |
+| recreador(a) | 3714-10 | Recreador | CBO 2002 — Portaria MTE (arcos ocupacionais) |
+| auxiliar de serviços gerais | 5143-25 | Auxiliar de serviços gerais | CBO 2002, família 5143 — convenções coletivas de asseio/conservação (RO) |
+| faxineiro(a) | 5143-20 | Faxineiro | CBO 2002 — tábua de conversão CBO 94→2002 (MTE) |
+| marceneiro | 7711-05 | Marceneiro | CBO 2002 — Portaria MTE (arcos ocupacionais) |
+| serralheiro | 7244-40 | Serralheiro | CBO 2002 — Portaria MTE (arcos ocupacionais) |
+| mecânico | 9144-05 | Mecânico de manutenção de automóveis, motocicletas e veículos similares | CBO 2002 — catálogo CONAP (anexo da Portaria MTE) |
+| motorista | 7823-05 | Motorista de carro de passeio | CBO 2002 — tabela CBO (nota técnica MS) |
+| cuidador(a) de idosos | 5162-10 | Cuidador de idosos | CBO 2002 — tabela CBO da ANS (TUSS-24) e lista de Maringá |
+| agente comunitário(a) de saúde | 5151-05 | Agente comunitário de saúde | CBO 2002 — tabela CBO (nota técnica MS) |
+| barbeiro | 5161-05 | Barbeiro | CBO 2002 — índice de títulos CBO (MTE) |
+| cabeleireiro(a) | 5161-10 | Cabeleireiro | CBO 2002 — índice de títulos CBO (MTE) |
+| manicure | 5161-20 | Manicure | CBO 2002 — catálogo CONAP e Portaria MTE (arcos ocupacionais) |
+| confeiteiro | 8483-10 | Confeiteiro | CBO 2002 — catálogo CONAP |
+| padeiro | 8483-05 | Padeiro | CBO 2002 — catálogo CONAP |
+| garçom, garçonete | 5134-05 | Garçom | CBO 2002 — tabela CBO (nota técnica MS) |
+| vigilante | 5173-30 | Vigilante | CBO 2002 — catálogo CONAP e dados CAGED/SEADE |
+| porteiro | 5174-10 | Porteiro de edifícios | CBO 2002 — tábua de conversão CBO 94→2002 (MTE) e CAGED/SEADE |
+| vigia | 5174-20 | Vigia | CBO 2002 — tábua de conversão CBO 94→2002 (MTE) |
+| zelador(a) | 5141-20 | Zelador de edifício | CBO 2002 — tábua de conversão CBO 94→2002 (MTE) |
+
+**Sinônimos e formas de ação:** a pessoa descreve o que sabe fazer, não o título da ocupação. Formas inequívocas apontam para a ocupação verificada: "canto"/"cantar" → cantor; "atuação"/"atuar" → ator; "dança"/"dançar" → dançarino popular; "execução musical"/"tocar instrumento" → músico instrumentista; "montagem de palco" → cenotécnico; "infraestrutura de som"/"backstage para som"/"sonorização" → técnico em gravação de áudio; "recreação" → recreador; "serviços gerais" → auxiliar de serviços gerais; "faxina" → faxineiro; "alvenaria" → pedreiro; "pintar parede"/"pintura de parede" → pintor de obras; "jardinagem" → jardineiro; "cozinhar" → cozinheiro geral; "costura"/"costurar" → costureiro; "carpintaria" → carpinteiro; "instalações elétricas" → eletricista; "encanamento" → encanador; "servente" → servente de obras; "marcenaria" → marceneiro; "serralheria" → serralheiro; "cuidar de idosos" → cuidador de idosos; "barbearia" → barbeiro; "cortar cabelo"/"corte de cabelo" → cabeleireiro; "fazer unhas" → manicure; "confeitaria" → confeiteiro; "panificação"/"fazer pão" → padeiro.
+
+**Correspondência por contenção:** se a chave do mapa aparece no item como palavra(s) inteira(s), o item recebe esse código — "vamos precisar também de montadores de palco" → cenotécnico; "realização de serviços gerais" → auxiliar de serviços gerais. Vence a chave mais longa (mais específica: "professor de dança" ganha de "dança"); se duas ocupações diferentes empatarem no maior comprimento, o item é ambíguo e fica sem código. Palavra dentro de outra não casa ("fator" não é "ator"). O prompt da IA (extração e classificação) também pede o CBO mesmo para habilidades descritas como ação, normalizando para a ocupação, e manda ignorar frases de contexto ("além das habilidades já informadas, vamos precisar também de…"); o fallback determinístico remove essas frases feitas antes de separar os itens. O mapa curado continua tendo preferência sobre a sugestão da IA.
+
+**Fora do mapa de propósito:** "professor" sem nível/área (a CBO não tem um código genérico — varia por nível e área, ex.: 2312-10, 2331-20, 2344-10; "professor de dança" entrou porque tem código próprio); "artesão" genérico (a CBO separa por material — cerâmica, madeira, palha… — sem um código único); "animador cultural" (dois códigos possíveis, 3763-05/3763-10); competências ambíguas sozinhas ("pintura" pode ser arte — "pintura de parede" classifica; "culinária", "botânica"); e "fiscal sanitário" (código ambíguo). Esses ficam sem código até que o Fernando revise o mapa ou a IA sugira — e o usuário pode corrigir manualmente no perfil.
 
 **Ainda não implementado (para depois):** a lista completa de ocupações da CBO (hoje só o mapa curado acima). Para testar o mapa sem banco nem rede: `node test/cbo.test.js`; extração e match: `node test/extracao.test.js` e `node test/match.test.js` (ou `npm test` para tudo).
 

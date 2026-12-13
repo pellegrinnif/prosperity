@@ -68,6 +68,33 @@ assert.strictEqual(hab[2].origem, null);
 const aux = extrairFallback('auxiliares de cozinha', 'habilidades');
 assert.strictEqual(aux[0].cbo_codigo, '5135-05');
 
+// Regressão do caso real (13 dez 2026, Dell): habilidades de um projeto de
+// ação beneficente de Natal saíram TODAS sem CBO no caminho determinístico.
+// Com o mapa ampliado, sinônimos/formas de ação e contenção, cada item deve
+// sair com código — e a frase de contexto não vira item nem gruda no anterior.
+const casoReal = extrairFallback(
+  'cantores, atores e dançarinos, canto, atuação como ator, execução musical, ' +
+    'realização de serviços gerais Além das habilidades já informadas, ' +
+    'vamos precisar também de montadores de palco e ' +
+    'infraestrutura de som em montagem de backstage para som.',
+  'habilidades'
+);
+assert.deepStrictEqual(
+  casoReal.map((i) => [i.texto, i.cbo_codigo]),
+  [
+    ['cantores', '2627-05'],
+    ['atores', '2625-05'],
+    ['dançarinos', '3761-10'],
+    ['canto', '2627-05'],
+    ['atuação como ator', '2625-05'],
+    ['execução musical', '2627-10'],
+    ['realização de serviços gerais', '5143-25'],
+    ['montadores de palco', '3742-05'],
+    ['infraestrutura de som em montagem de backstage para som', '3741-05'],
+  ]
+);
+assert.ok(casoReal.every((i) => i.origem === 'mapa' && i.cbo_titulo));
+
 // --- Extração de recursos: categoria pelo dicionário ---
 const rec = extrairFallback('temos tintas, madeira e uma caminhonete', 'recursos');
 assert.deepStrictEqual(rec.map((r) => r.categoria), ['materiais', 'materiais', 'transporte']);

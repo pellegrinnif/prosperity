@@ -28,7 +28,18 @@ const CODIGO_CBO_RE = /^\d{4}-\d{2}$/;
 // com a mesma normalização usada no match (ex.: "costureira" -> "costureiro",
 // "bióloga" -> "biologo", "eletricista" -> "eletricisto").
 // Fontes de cada código: ver README.md ("Classificação CBO das habilidades").
+//
+// Ampliado em 13 dez 2026, após teste real no Dell em que habilidades de um
+// projeto cultural (cantores, atores, dançarinos, montadores de palco, som)
+// saíram todas sem código: entraram ocupações de artes/eventos e outras
+// comuns em projetos comunitários — sempre com código verificado em fonte
+// que cita a CBO —, sinônimos e formas de ação inequívocas ("canto" ->
+// cantor, "alvenaria" -> pedreiro) e correspondência por contenção (a
+// ocupação dentro da frase, ex.: "montadores de palco" no meio do item).
+// Continuam fora: "professor" sem nível/área, "artesão" genérico (a CBO
+// separa por material) e "animador cultural" (dois códigos possíveis).
 const MAPA_HUMANO = [
+  // --- Ocupações originais (10 dez 2026) ---
   ['pedreiro', '7152-10', 'Pedreiro'],
   ['pintor', '7166-10', 'Pintor de obras'],
   ['pintora', '7166-10', 'Pintor de obras'],
@@ -49,6 +60,92 @@ const MAPA_HUMANO = [
   ['servente de obras', '7170-20', 'Servente de obras'],
   ['biólogo', '2211-05', 'Biólogo'],
   ['nutricionista', '2237-10', 'Nutricionista'],
+  // --- Artes, cultura e eventos (13 dez 2026) ---
+  ['cantor', '2627-05', 'Músico intérprete cantor'],
+  ['cantora', '2627-05', 'Músico intérprete cantor'],
+  ['ator', '2625-05', 'Ator'],
+  ['atriz', '2625-05', 'Ator'],
+  ['dançarino', '3761-10', 'Dançarino popular'],
+  ['dançarino popular', '3761-10', 'Dançarino popular'],
+  ['bailarino', '2628-10', 'Bailarino (exceto danças populares)'],
+  ['músico', '2627-10', 'Músico intérprete instrumentista'],
+  ['instrumentista', '2627-10', 'Músico intérprete instrumentista'],
+  ['professor de dança', '2628-30', 'Professor de dança'],
+  ['cenotécnico', '3742-05', 'Cenotécnico'],
+  ['montador de palco', '3742-05', 'Cenotécnico'],
+  ['técnico de som', '3741-05', 'Técnico em gravação de áudio'],
+  ['técnica de som', '3741-05', 'Técnico em gravação de áudio'],
+  ['técnico em áudio', '3741-05', 'Técnico em gravação de áudio'],
+  ['operador de áudio', '3741-05', 'Técnico em gravação de áudio'],
+  ['operadora de áudio', '3741-05', 'Técnico em gravação de áudio'],
+  ['operador de som', '3741-05', 'Técnico em gravação de áudio'],
+  ['recreador', '3714-10', 'Recreador'],
+  ['recreadora', '3714-10', 'Recreador'],
+  // --- Outras ocupações comuns em projetos comunitários (13 dez 2026) ---
+  ['auxiliar de serviços gerais', '5143-25', 'Auxiliar de serviços gerais'],
+  ['faxineiro', '5143-20', 'Faxineiro'],
+  ['marceneiro', '7711-05', 'Marceneiro'],
+  ['serralheiro', '7244-40', 'Serralheiro'],
+  ['mecânico', '9144-05', 'Mecânico de manutenção de automóveis, motocicletas e veículos similares'],
+  ['motorista', '7823-05', 'Motorista de carro de passeio'],
+  ['cuidador de idosos', '5162-10', 'Cuidador de idosos'],
+  ['cuidadora de idosos', '5162-10', 'Cuidador de idosos'],
+  ['agente comunitário de saúde', '5151-05', 'Agente comunitário de saúde'],
+  ['agente comunitária de saúde', '5151-05', 'Agente comunitário de saúde'],
+  ['barbeiro', '5161-05', 'Barbeiro'],
+  ['cabeleireiro', '5161-10', 'Cabeleireiro'],
+  ['manicure', '5161-20', 'Manicure'],
+  ['confeiteiro', '8483-10', 'Confeiteiro'],
+  ['padeiro', '8483-05', 'Padeiro'],
+  ['garçom', '5134-05', 'Garçom'],
+  ['garçonete', '5134-05', 'Garçom'],
+  ['vigilante', '5173-30', 'Vigilante'],
+  ['porteiro', '5174-10', 'Porteiro de edifícios'],
+  ['vigia', '5174-20', 'Vigia'],
+  ['zelador', '5141-20', 'Zelador de edifício'],
+  ['zeladora', '5141-20', 'Zelador de edifício'],
+  // --- Sinônimos e formas de ação inequívocas (13 dez 2026) ---
+  // A pessoa descreve o que sabe fazer, não o título da ocupação; cada
+  // forma abaixo aponta para uma ocupação já verificada acima. Só entra
+  // sinônimo quando a ocupação correspondente é inequívoca ("pintura"
+  // sozinha continua fora — pode ser arte; "pintura de parede", não).
+  ['canto', '2627-05', 'Músico intérprete cantor'],
+  ['cantar', '2627-05', 'Músico intérprete cantor'],
+  ['atuação', '2625-05', 'Ator'],
+  ['atuação como ator', '2625-05', 'Ator'],
+  ['atuar', '2625-05', 'Ator'],
+  ['dança', '3761-10', 'Dançarino popular'],
+  ['dançar', '3761-10', 'Dançarino popular'],
+  ['execução musical', '2627-10', 'Músico intérprete instrumentista'],
+  ['tocar instrumento', '2627-10', 'Músico intérprete instrumentista'],
+  ['montagem de palco', '3742-05', 'Cenotécnico'],
+  ['infraestrutura de som', '3741-05', 'Técnico em gravação de áudio'],
+  ['backstage para som', '3741-05', 'Técnico em gravação de áudio'],
+  ['sonorização', '3741-05', 'Técnico em gravação de áudio'],
+  ['recreação', '3714-10', 'Recreador'],
+  ['serviços gerais', '5143-25', 'Auxiliar de serviços gerais'],
+  ['faxina', '5143-20', 'Faxineiro'],
+  ['alvenaria', '7152-10', 'Pedreiro'],
+  ['pintar parede', '7166-10', 'Pintor de obras'],
+  ['pintura de parede', '7166-10', 'Pintor de obras'],
+  ['jardinagem', '6220-10', 'Jardineiro'],
+  ['cozinhar', '5132-05', 'Cozinheiro geral'],
+  ['costura', '7632-10', 'Costureiro, em geral'],
+  ['costurar', '7632-10', 'Costureiro, em geral'],
+  ['carpintaria', '7155-05', 'Carpinteiro'],
+  ['instalações elétricas', '7156-10', 'Eletricista de instalações'],
+  ['encanamento', '7241-10', 'Encanador'],
+  ['servente', '7170-20', 'Servente de obras'],
+  ['marcenaria', '7711-05', 'Marceneiro'],
+  ['serralheria', '7244-40', 'Serralheiro'],
+  ['cuidar de idosos', '5162-10', 'Cuidador de idosos'],
+  ['barbearia', '5161-05', 'Barbeiro'],
+  ['cortar cabelo', '5161-10', 'Cabeleireiro'],
+  ['corte de cabelo', '5161-10', 'Cabeleireiro'],
+  ['fazer unhas', '5161-20', 'Manicure'],
+  ['confeitaria', '8483-10', 'Confeiteiro'],
+  ['panificação', '8483-05', 'Padeiro'],
+  ['fazer pão', '8483-05', 'Padeiro'],
 ];
 
 const MAPA_CBO = {};
@@ -71,11 +168,42 @@ function singularizarPalavras(norm) {
 
 // Sugere o CBO de um texto pelo mapa curado.
 // Devolve { codigo, titulo, origem: 'mapa' } ou null (sem correspondência segura).
+//
+// Regras (13 dez 2026):
+//   1. Correspondência exata do item inteiro (com singularização palavra a
+//      palavra, para plurais de expressões: "auxiliares de cozinha").
+//   2. Correspondência por contenção: a chave do mapa aparece no item como
+//      palavra(s) inteira(s) — "vamos precisar também de montadores de
+//      palco" casa "montador de palco"; "atuação como ator" casa "ator".
+//      Vence a chave mais longa (mais específica: "professor de dança"
+//      ganha de "dança"). Se duas ocupações DIFERENTES empatarem no maior
+//      comprimento, o item é ambíguo e fica sem código — nunca se chuta.
 function sugerirCBO(textoOriginal) {
   const norm = normalizar(textoOriginal);
   if (!norm) return null;
-  const achado = MAPA_CBO[norm] || MAPA_CBO[singularizarPalavras(norm)];
-  return achado ? { codigo: achado.codigo, titulo: achado.titulo, origem: 'mapa' } : null;
+  const exato = MAPA_CBO[norm] || MAPA_CBO[singularizarPalavras(norm)];
+  if (exato) return { codigo: exato.codigo, titulo: exato.titulo, origem: 'mapa' };
+
+  // Contenção compara palavra a palavra normalizada (plural e feminino
+  // tratados em cada palavra): "fazer alvenaria" casa a chave "alvenaria"
+  // e "aula de dança" casa "dança", apesar de normalizar() só trocar o
+  // "a" final em palavra única.
+  const porPalavra = (s) => s.split(' ').map((p) => normalizar(p)).join(' ');
+  const item = ' ' + porPalavra(norm) + ' ';
+  let melhor = null;
+  let empateAmbiguo = false;
+  for (const [chave, valor] of Object.entries(MAPA_CBO)) {
+    const chaveNorm = porPalavra(chave);
+    if (!item.includes(' ' + chaveNorm + ' ')) continue;
+    if (!melhor || chaveNorm.length > melhor.comprimento) {
+      melhor = { ...valor, comprimento: chaveNorm.length };
+      empateAmbiguo = false;
+    } else if (chaveNorm.length === melhor.comprimento && valor.codigo !== melhor.codigo) {
+      empateAmbiguo = true;
+    }
+  }
+  if (!melhor || empateAmbiguo) return null;
+  return { codigo: melhor.codigo, titulo: melhor.titulo, origem: 'mapa' };
 }
 
 // Classifica uma lista de textos (habilidades ou competências).
@@ -109,6 +237,7 @@ async function sugerirCBOviaIA(itens) {
   const prompt = [
     'Você é um classificador da Classificação Brasileira de Ocupações (CBO 2002, Ministério do Trabalho).',
     'Para cada habilidade/competência da lista abaixo, informe o código CBO (formato 9999-99) e o título oficial da ocupação correspondente.',
+    'A habilidade pode vir descrita como ação ou competência ("canto", "atuação", "execução musical", "montagem de palco", "infraestrutura de som"): normalize para a ocupação correspondente (cantor, ator, músico instrumentista, cenotécnico, técnico de som) e informe o código dela.',
     'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"item":"...","codigo":"7152-10","titulo":"Pedreiro"}].',
     'Se não tiver certeza da correspondência, use codigo null e titulo null — nunca invente um código.',
     'Lista: ' + JSON.stringify(lista),

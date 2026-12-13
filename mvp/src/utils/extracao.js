@@ -37,6 +37,8 @@ const PREFIXOS = [
   'posso oferecer', 'eu posso', 'posso', 'eu ofereco', 'ofereco',
   'precisamos de', 'preciso de', 'precisamos', 'preciso',
   'o projeto precisa de', 'a gente precisa de', 'gente precisa de',
+  'vamos precisar tambem de', 'vamos precisar de', 'precisaremos de',
+  'alem das habilidades ja informadas', 'alem das habilidades ja mencionadas',
   'queremos', 'quero', 'e tambem', 'tambem', 'alem disso',
 ];
 
@@ -66,7 +68,13 @@ function removerPrefixo(item) {
 
 // Separa o texto livre em itens candidatos (fallback determinístico).
 function separarItens(texto) {
-  const bruto = String(texto || '').trim();
+  // Frases de contexto que não são habilidade nem recurso ("além das
+  // habilidades já informadas, vamos precisar também de...") saem antes da
+  // separação, para não virarem item nem grudar no item anterior (caso
+  // real de 13 dez 2026). Só a frase feita sai; o resto do texto fica.
+  const bruto = String(texto || '')
+    .replace(/al[ée]m das? (habilidades|compet[êe]ncias|recursos) j[áa] (informad[ao]s|mencionad[ao]s|citad[ao]s)/gi, ' ')
+    .trim();
   if (!bruto) return [];
   const partes = bruto
     .split(/[\n;,•·]+/)
@@ -150,8 +158,9 @@ async function extrairViaIA(texto, tipo) {
         '- Tecnologias, ferramentas e áreas ficam ligadas à habilidade: "programação em Python" e "programação em C#", nunca "Python" ou "c#" soltos.',
         '- Verbos completos, com o complemento: "instalar e configurar computadores" pode ser um item só ou dois itens completos ("instalação de computadores", "configuração de computadores"), nunca um fragmento como "sei instalar" ou "instalar" sozinho.',
         '- O item precisa fazer sentido sozinho, fora da frase original.',
+        '- Frases de contexto não viram item: em "além das habilidades já informadas, vamos precisar também de montadores de palco e infraestrutura de som", os itens são só "montadores de palco" e "infraestrutura de som".',
         'Exemplo: "sei programar nas linguagens python e c# e também sei instalar e configurar computadores" → itens: "programação em Python", "programação em C#", "instalação e configuração de computadores".',
-        'Para cada item, se corresponder a uma ocupação da Classificação Brasileira de Ocupações (CBO 2002), informe cbo_codigo (formato 9999-99) e cbo_titulo; se não tiver certeza, use null nos dois — nunca invente um código.',
+        'Para cada item, informe cbo_codigo (formato 9999-99) e cbo_titulo da ocupação correspondente na Classificação Brasileira de Ocupações (CBO 2002) — mesmo quando a habilidade vier descrita como ação ou competência ("canto", "atuação como ator", "execução musical", "montagem de palco", "infraestrutura de som", "serviços gerais"), normalize para a ocupação (cantor, ator, músico instrumentista, cenotécnico, técnico de som, auxiliar de serviços gerais) e informe o código dela. Só use null nos dois se não houver ocupação correspondente ou se você não tiver certeza — nunca invente um código.',
         'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"texto":"pedreiro","cbo_codigo":"7152-10","cbo_titulo":"Pedreiro"}].',
         'Preserve o sentido do texto e não invente habilidades que não foram mencionadas. Se o texto não mencionar nenhuma habilidade, responda [].',
         'Texto: ' + JSON.stringify(String(texto)),
