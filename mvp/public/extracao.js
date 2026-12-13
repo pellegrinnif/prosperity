@@ -112,6 +112,9 @@ function ativarBlocoItens({ campoId, tipo, exemplo }) {
         '</span>';
     }).join('');
     botaoOuvirItens.style.display = itens.length ? '' : 'none';
+    // Avisa a tela (ex.: vigia do "Salvar alterações") que os itens
+    // mudaram — Organizar é assíncrono e não gera evento de formulário.
+    campo.dispatchEvent(new CustomEvent('pp-alterado', { bubbles: true }));
     areaChips.querySelectorAll('[data-remover]').forEach((b) => {
       b.addEventListener('click', () => {
         itens.splice(Number(b.dataset.remover), 1);

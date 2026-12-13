@@ -40,7 +40,7 @@
     <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens antes de salvar.</p>
     <textarea id="recursos" rows="4"></textarea>
 
-    <button type="submit">Salvar perfil</button>
+    <button type="submit" id="btn-salvar-perfil" disabled>Salvar perfil</button>
   </form>
 
   <div class="card">
@@ -68,6 +68,7 @@
 <script src="/extracao.js"></script>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/endereco.js"></script>
+<script src="/alteracoes.js"></script>
 <script>
 const ROTULOS = {
   termo_uso: 'Aceite do Termo de Uso',
@@ -111,6 +112,8 @@ async function carregar() {
     ' <span class="muted">(' + formatarData(c.data_consentimento) + ' · v' + escapeHtml(c.versao_politica) + ')</span></span></label>'
   ).join('');
   renderizarCBO(eu.classificacoes || []);
+  // Base do vigia: o que acabou de ser carregado não é alteração.
+  vigiaPerfil.registrarBase();
 }
 
 const ROTULO_ORIGEM_CBO = {
@@ -242,6 +245,18 @@ const campoEndereco = ativarCampoEndereco({
   rotulo: 'Onde você está (endereço, bairro, cidade)',
   ajuda: 'Digite e escolha um resultado da lista, ou marque o ponto no mapa. É assim que encontramos projetos num raio de até 1 km de você.',
 });
+
+// "Salvar perfil" só habilita quando algo difere do carregado.
+const vigiaPerfil = vigiarAlteracoes(
+  document.getElementById('form-perfil'),
+  document.getElementById('btn-salvar-perfil'),
+  () => ({
+    nome: document.getElementById('nome').value,
+    telefone: document.getElementById('telefone').value,
+    endereco: campoEndereco.obter(),
+    habilidades: blocoHabilidades.obter(),
+    recursos: blocoRecursos.obter(),
+  }));
 
 carregar();
 </script>

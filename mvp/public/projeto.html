@@ -36,8 +36,8 @@
     <label for="nova-imagem" id="rotulo-nova-imagem">Trocar por outra imagem</label>
     <input id="nova-imagem" type="file" accept="image/jpeg,image/png,image/webp">
     <div>
-      <button type="button" id="btn-trocar-imagem" onclick="trocarImagem()">Trocar imagem</button>
-      <button type="button" class="secundario" id="btn-remover-imagem" onclick="removerImagem()">Remover imagem</button>
+      <button type="button" id="btn-trocar-imagem" onclick="trocarImagem()" disabled>Trocar imagem</button>
+      <button type="button" class="perigo-secundario" id="btn-remover-imagem" onclick="removerImagem()">Remover imagem</button>
     </div>
     <p id="imagem-ok" class="ok"></p>
   </div>
@@ -58,7 +58,7 @@
       <label for="recursos_necessarios">Recursos necessários</label>
       <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
       <textarea id="recursos_necessarios"></textarea>
-      <button type="submit">Salvar alterações</button>
+      <button type="submit" id="btn-salvar-edicao" disabled>Salvar alterações</button>
     </form>
     <p id="editar-ok" class="ok"></p>
   </div>
@@ -126,6 +126,7 @@
 <script src="/extracao.js"></script>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/endereco.js"></script>
+<script src="/alteracoes.js"></script>
 <script>
 const id = new URLSearchParams(window.location.search).get('id');
 let eu = null;
@@ -160,6 +161,23 @@ const campoEndereco = ativarCampoEndereco({
   ajuda: 'Digite e escolha um resultado da lista, ou marque o ponto no mapa.',
 });
 
+// "Salvar alterações" só habilita quando algo difere do carregado.
+const vigiaEdicao = vigiarAlteracoes(
+  document.getElementById('form-editar'),
+  document.getElementById('btn-salvar-edicao'),
+  () => ({
+    titulo: document.getElementById('editar-titulo').value,
+    descricao: document.getElementById('editar-descricao').value,
+    endereco: campoEndereco.obter(),
+    habilidades: blocoHabilidades.obter(),
+    recursos: blocoRecursos.obter(),
+  }));
+
+// "Trocar imagem" só habilita com uma imagem escolhida.
+document.getElementById('nova-imagem').addEventListener('change', (e) => {
+  document.getElementById('btn-trocar-imagem').disabled = !e.target.files.length;
+});
+
 async function carregar() {
   if (!id) { mostrarErro('erro', 'Projeto não informado.'); return; }
   if (estaLogado()) {
@@ -185,7 +203,7 @@ async function carregar() {
       acoes = '<p class="muted"><a href="/login.html">Entre</a> para solicitar participação.</p>';
     }
     if (souDono) {
-      acoes += ' <button type="button" class="secundario" onclick="encerrar()">Encerrar projeto</button>';
+      acoes += ' <button type="button" class="perigo-secundario" onclick="encerrar()">Encerrar projeto</button>';
     }
 
     document.getElementById('detalhe').innerHTML =
@@ -209,7 +227,7 @@ async function carregar() {
           '<li>' + escapeHtml(c.descricao) + ' ' + botaoOuvir(c.descricao) +
           '<p class="muted">' + escapeHtml(c.autor_nome) + ' · ' + formatarData(c.data_registro) +
           (c.data_edicao ? ' · editado em ' + formatarData(c.data_edicao) : '') + '</p>' +
-          (souDono ? '<button type="button" class="secundario" onclick="removerConquista(' + c.id + ')">Remover</button>' : '') +
+          (souDono ? '<button type="button" class="perigo-secundario" onclick="removerConquista(' + c.id + ')">Remover</button>' : '') +
           '</li>').join('') + '</ul>'
       : '<p class="muted">Nenhuma conquista registrada ainda.</p>';
     if (souDono) document.getElementById('form-conquista').style.display = 'block';
@@ -259,6 +277,8 @@ async function carregar() {
             : t),
         });
         edicaoPreenchida = true;
+        // Base do vigia: o que acabou de ser carregado não é alteração.
+        vigiaEdicao.registrarBase();
       }
     }
 
@@ -344,7 +364,7 @@ function htmlMensagem(m) {
   return '<p' + (eu && m.usuario_id === eu.id ? ' class="minha"' : '') + '><span class="autor">' + escapeHtml(m.autor_nome) + '</span> ' +
     '<span class="hora">' + formatarData(m.data_envio) + '</span><br>' +
     corpo +
-    (eu && m.usuario_id === eu.id ? ' <button type="button" class="secundario" onclick="apagarMensagem(' + m.id + ')">Apagar</button>' : '') +
+    (eu && m.usuario_id === eu.id ? ' <button type="button" class="perigo-secundario" onclick="apagarMensagem(' + m.id + ')">Apagar</button>' : '') +
     '</p>';
 }
 
@@ -368,6 +388,7 @@ async function trocarImagem() {
   try {
     await api('/projects/' + id, { method: 'PUT', body: dados });
     document.getElementById('nova-imagem').value = '';
+    document.getElementById('btn-trocar-imagem').disabled = true;
     document.getElementById('imagem-ok').textContent = 'Imagem atualizada.';
     carregar();
   } catch (e) { mostrarErro('erro', e.message); }
@@ -378,6 +399,7 @@ async function removerImagem() {
   try {
     await api('/projects/' + id, { method: 'PUT', body: JSON.stringify({ imagem_remover: true }) });
     document.getElementById('nova-imagem').value = '';
+    document.getElementById('btn-trocar-imagem').disabled = true;
     document.getElementById('imagem-ok').textContent = 'Imagem removida.';
     carregar();
   } catch (e) { mostrarErro('erro', e.message); }
@@ -413,6 +435,7 @@ document.getElementById('form-editar').addEventListener('submit', async (e) => {
     });
     document.getElementById('editar-ok').textContent =
       'Alterações salvas. Elas valem para novos matches; quem já participa continua participando.';
+    vigiaEdicao.registrarBase();
     carregar();
   } catch (err) { mostrarErro('erro', err.message); }
 });

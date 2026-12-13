@@ -15,15 +15,21 @@
   --fundo: #f4f5f4;
   --branco: #fff;
   --erro: #b3261e;
-  /* Degradê dos banners (suavizado em 13 dez 2026, após validação no
-     Dell: o anterior, #159947 -> #0b7a3e, parecia sólido). Amplitude
-     maior, do verde luminoso ao esmeralda profundo, mantendo o texto
-     branco em contraste AA: branco sobre #128a42 = 4,43:1 (texto
-     grande/negrito do logo e do título) e sobre #0a6b36 = 6,63:1 e
-     #075c2e = 8,14:1 (texto pequeno da navegação e da frase, que
-     ficam sobre a metade mais escura). */
-  --degrade-verde: linear-gradient(100deg, #128a42 0%, #0a6b36 60%, #075c2e 100%);
-  --degrade-rosto: linear-gradient(125deg, #128a42 0%, #0a6b36 52%, #064e27 100%);
+  /* Degradê dos banners (suavizado em 13 dez 2026 após validação no
+     Dell e suavizado de novo no mesmo dia após teste no celular: a
+     transição ainda estava marcada). Paradas intermediárias graduais
+     e ponta escura menos profunda, do verde luminoso ao esmeralda,
+     mantendo o texto branco em contraste AA: branco sobre #159a49 =
+     3,6:1 (só texto grande/negrito do logo e do título, que ficam no
+     canto claro), sobre #118544 = 4,7:1 e #0c743a = 5,8:1 (texto
+     pequeno da navegação e da frase, sobre a metade mais escura). */
+  --degrade-verde: linear-gradient(115deg, #159a49 0%, #118544 38%, #0c743a 72%, #0a6534 100%);
+  --degrade-rosto: linear-gradient(135deg, #159a49 0%, #118544 35%, #0c743a 68%, #095c30 100%);
+  --perigo: #a01c14; /* vermelho escuro p/ ações destrutivas (AA no branco) */
+  --perigo-borda: #c0392b;
+  --perigo-fundo: #fdecea;
+  --campo-fundo: #f7faf7; /* fundo levemente destacado do campo de entrada */
+  --campo-borda: #93ac9a; /* borda definida do campo (método visual de entrada) */
 }
 
 * { box-sizing: border-box; }
@@ -41,7 +47,7 @@ header {
      imagem externa e sem animação): quebra a sensação de verde sólido
      sem clarear a área do texto pequeno da navegação. */
   background:
-    radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.13), transparent 55%),
+    radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.08), transparent 55%),
     var(--degrade-verde);
   color: var(--branco);
   padding: 0.8rem 1rem;
@@ -54,7 +60,7 @@ header::after {
   position: absolute;
   width: 220px;
   height: 220px;
-  border: 2px solid rgba(255, 255, 255, 0.14);
+  border: 2px solid rgba(255, 255, 255, 0.09);
   border-radius: 50%;
   right: -70px;
   top: -140px;
@@ -81,17 +87,35 @@ header a.logo {
   line-height: 1.15;
 }
 header a.logo img { width: 40px; height: 40px; flex: 0 0 auto; }
-header nav { margin-left: auto; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+header nav {
+  margin-left: auto;
+  display: flex;
+  gap: 0.3rem 0.45rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
 header nav a, header nav button {
   color: var(--branco);
   text-decoration: none;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 0.95rem;
-  padding: 0.25rem 0.4rem;
+  font-size: 0.98rem;
+  font-family: inherit;
+  /* Alvo tocável confortável e alinhamento consistente entre links e
+     o botão Sair (no celular ele caía sozinho, deslocado). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  margin-top: 0;
+  border-radius: 999px;
 }
-header nav a:hover, header nav button:hover { text-decoration: underline; }
+header nav a:hover, header nav button:hover,
+header nav a:focus-visible, header nav button:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  text-decoration: underline;
+}
 
 main {
   max-width: 900px;
@@ -116,17 +140,39 @@ h3 { font-size: 1.05rem; margin: 1rem 0 0.5rem; }
 .erro { color: var(--erro); }
 .ok { color: var(--verde-texto); }
 
-label { display: block; margin: 0.75rem 0 0.25rem; font-weight: 600; }
+/* Campos de entrada bem visíveis (13 dez 2026, teste no celular: a
+   caixa de endereço parecia texto). Método visual de inserção de
+   dados: borda definida, fundo levemente destacado em relação ao
+   cartão branco, espaçamento generoso entre campos, altura tocável
+   e foco claro. */
+label { display: block; margin: 1.15rem 0 0.35rem; font-weight: 600; }
 input[type="text"], input[type="email"], input[type="password"],
-input[type="number"], textarea, select {
+input[type="number"], input[type="tel"], textarea, select {
   width: 100%;
-  padding: 0.6rem;
-  border: 1px solid var(--borda);
-  border-radius: 6px;
+  min-height: 52px;
+  padding: 0.75rem 0.85rem;
+  margin-bottom: 0.35rem;
+  background: var(--campo-fundo);
+  border: 1.5px solid var(--campo-borda);
+  border-radius: 10px;
   font-size: 1rem;
   font-family: inherit;
+  color: var(--texto);
 }
-textarea { min-height: 90px; resize: vertical; }
+input[type="text"]:focus, input[type="email"]:focus,
+input[type="password"]:focus, input[type="number"]:focus,
+input[type="tel"]:focus, textarea:focus, select:focus {
+  outline: none;
+  background: var(--branco);
+  border-color: var(--verde-escuro);
+  box-shadow: 0 0 0 3px rgba(21, 153, 71, 0.28);
+}
+input:disabled, textarea:disabled, select:disabled {
+  background: #eef0ee;
+  border-color: var(--borda);
+  color: var(--muted);
+}
+textarea { min-height: 96px; resize: vertical; line-height: 1.45; }
 input[type="checkbox"] { width: 1.1rem; height: 1.1rem; }
 
 button, .btn {
@@ -153,9 +199,29 @@ button.secundario:hover, .btn.secundario:hover { background: var(--verde-claro);
 button.verde, .btn.verde { background: var(--verde-escuro); }
 button.verde:hover, .btn.verde:hover { background: var(--verde-texto); }
 button.perigo { background: var(--erro); }
+button.perigo:hover { background: var(--perigo); }
+/* Ação destrutiva secundária (Apagar mensagem, Remover conquista ou
+   imagem, Encerrar projeto): cor de atenção sem gritar — fundo
+   branco, texto e borda em vermelho escuro, distinto do secundário
+   verde comum. */
+button.perigo-secundario, .btn.perigo-secundario {
+  background: var(--branco);
+  color: var(--perigo);
+  border: 1.5px solid var(--perigo-borda);
+}
+button.perigo-secundario:hover, .btn.perigo-secundario:hover { background: var(--perigo-fundo); }
 button.voz-btn { margin-top: 0.4rem; margin-left: 0.4rem; }
 button.voz-btn.ouvindo { background: var(--erro); color: var(--branco); border-color: var(--erro); }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Desabilitado bem claro (ex.: Salvar alterações sem nada alterado):
+   cinza, sem parecer clicável. */
+button:disabled, .btn:disabled {
+  background: #d8ddd8;
+  color: #646b64;
+  border-color: #c9cfc9;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+button:disabled:hover, .btn:disabled:hover { background: #d8ddd8; }
 
 .abas { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .abas button { margin-top: 0; }
@@ -217,7 +283,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1.5rem 1rem 2rem; }
 
 @media (max-width: 600px) {
-  header nav { margin-left: 0; }
+  /* No celular: logo numa linha, navegação inteira na linha de baixo,
+     alinhada à esquerda com espaçamento consistente — o Sair quebra
+     junto com as demais opções, sem ficar deslocado. */
+  header .wrap { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+  header nav { margin-left: 0; width: 100%; justify-content: flex-start; }
+  header nav a, header nav button { padding: 0.5rem 0.65rem; }
   main { padding: 0.75rem; }
 }
 
@@ -232,7 +303,18 @@ footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1
   background: var(--verde-claro);
 }
 .img-projeto-detalhe { max-height: 340px; }
-input[type="file"] { margin: 0.25rem 0 0.5rem; font-size: 1rem; }
+input[type="file"] {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.65rem 0.85rem;
+  margin: 0.25rem 0 0.5rem;
+  background: var(--campo-fundo);
+  border: 1.5px dashed var(--campo-borda);
+  border-radius: 10px;
+  font-size: 1rem;
+  font-family: inherit;
+}
 .previa-imagem { display: block; max-width: 320px; width: 100%; border-radius: 6px; margin: 0.5rem 0; }
 
 /* Bloco único de habilidades/recursos (13 dez 2026): uma caixa só,
@@ -269,12 +351,13 @@ button.bloco-itens-voz {
 .chip-rotulo { color: var(--muted); font-size: 0.8rem; }
 .chip-remover {
   background: var(--branco);
-  color: var(--erro);
+  color: var(--perigo);
+  font-weight: 700;
   padding: 0.35rem 0.7rem 0.35rem 0.3rem;
   font-size: 1.05rem;
   line-height: 1;
 }
-.chip-remover:hover { background: #fdecea; }
+.chip-remover:hover { background: var(--perigo-fundo); }
 .extracao-aviso { margin: 0.5rem 0 0; }
 
 /* Mídia no chat do projeto */
@@ -305,8 +388,8 @@ button.bloco-itens-voz {
      livres — tudo CSS, sem imagem externa e sem animação. O texto fica
      sobre a metade mais escura do degradê (contraste AA). */
   background:
-    radial-gradient(circle at 88% -12%, rgba(255, 255, 255, 0.20), transparent 48%),
-    radial-gradient(circle at -8% 112%, rgba(232, 135, 58, 0.22), transparent 52%),
+    radial-gradient(circle at 88% -12%, rgba(255, 255, 255, 0.12), transparent 48%),
+    radial-gradient(circle at -8% 112%, rgba(232, 135, 58, 0.14), transparent 52%),
     var(--degrade-rosto);
   color: var(--branco);
   border-radius: 20px;
@@ -321,7 +404,7 @@ button.bloco-itens-voz {
   position: absolute;
   width: 300px;
   height: 300px;
-  border: 2px solid rgba(255, 255, 255, 0.16);
+  border: 2px solid rgba(255, 255, 255, 0.10);
   border-radius: 50%;
   right: -110px;
   top: -170px;
@@ -333,7 +416,7 @@ button.bloco-itens-voz {
   position: absolute;
   width: 170px;
   height: 170px;
-  background: rgba(227, 242, 231, 0.13);
+  background: rgba(227, 242, 231, 0.09);
   border-radius: 0 62% 0 62%;
   transform: rotate(-18deg);
   right: -45px;
@@ -445,6 +528,14 @@ button.bloco-itens-voz {
 /* Campo de endereço com autocomplete e mapa (13 dez 2026) */
 .campo-endereco { margin-bottom: 1rem; }
 .endereco-busca { position: relative; }
+/* A caixa de endereço é o campo que o Fernando achou pouco visível:
+   borda mais forte e fundo branco para se destacar como entrada. */
+.endereco-busca input {
+  border: 2px solid var(--verde-escuro);
+  background: var(--branco);
+  font-size: 1.05rem;
+  box-shadow: inset 0 1px 3px rgba(11, 60, 35, 0.08);
+}
 .endereco-resultados {
   position: absolute;
   left: 0; right: 0; top: calc(100% + 2px);

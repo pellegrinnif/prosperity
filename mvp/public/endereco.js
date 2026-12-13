@@ -143,6 +143,7 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     estado.longitude = Number(lng);
     mostrarPino(estado.latitude, estado.longitude);
     atualizarStatus();
+    avisarAlteracao();
     if (!buscarReverso) return;
     const minha = ++sequenciaReverso;
     try {
@@ -159,6 +160,10 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     }
   }
 
+  function avisarAlteracao() {
+    container.dispatchEvent(new CustomEvent('pp-alterado', { bubbles: true }));
+  }
+
   function aplicarResultado(r, moverMapa) {
     estado.endereco_texto = r.endereco || null;
     estado.bairro = r.bairro || null;
@@ -171,6 +176,7 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     fecharLista();
     if (moverMapa !== false) mostrarPino(r.latitude, r.longitude, 16);
     atualizarStatus();
+    avisarAlteracao();
     // Número digitado que o mapa não tinha mapeado: ele já entrou no
     // endereço guardado (r.endereco), mas o pino está no logradouro.
     if (r.numero_informado) {

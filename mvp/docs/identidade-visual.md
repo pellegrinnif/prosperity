@@ -19,7 +19,7 @@ tela de conversa (chat) e referência do logo.
 
 | Papel | Cor | Uso |
 |---|---|---|
-| Verde principal | `#128A42` → `#0A6B36` → `#075C2E` (degradê; banner de boas-vindas até `#064E27`) | cabeçalhos, tela de apresentação, botões secundários |
+| Verde principal | `#159A49` → `#118544` → `#0C743A` → `#0A6534` (degradê; banner de boas-vindas até `#095C30`) | cabeçalhos, tela de apresentação, botões secundários |
 | Verde claro | `#E3F2E7` | balões próprios no chat, fundos de destaque suave |
 | Âmbar/terracota | `#E8873A` | botão principal (Criar conta), logo, ícones de destaque |
 | Cinza de fundo | `#F4F5F4` | fundo geral das telas internas |
@@ -30,14 +30,27 @@ Ajustar os tons finais na implementação garantindo contraste AA para texto
 (botão âmbar com texto branco grande; texto pequeno sempre em cinza escuro
 ou verde escuro sobre fundo claro).
 
-Refino de 13 dez 2026 (validação no Dell): o degradê original
-(`#159947 → #0B7A3E`) parecia verde sólido. Amplitude maior, do verde
-luminoso ao esmeralda profundo, com brilhos suaves e formas decorativas
-translúcidas (anel e folha) só em CSS nos cantos livres do banner de
-boas-vindas, e versão contida no cabeçalho interno. Sem imagem externa,
-sem animação. Contraste do texto branco: 4,43:1 sobre o verde luminoso
-(texto grande/negrito), 6,63:1 e 8,14:1 sobre os tons onde ficam a
-frase e a navegação.
+Refinos de 13 dez 2026: o degradê original (`#159947 → #0B7A3E`)
+parecia verde sólido (validação no Dell); a primeira suavização ainda
+estava marcada (teste no celular). Versão atual: paradas
+intermediárias graduais, ponta escura menos profunda, brilhos e
+formas decorativas translúcidas (anel e folha) mais discretos, só em
+CSS nos cantos livres do banner de boas-vindas e versão contida no
+cabeçalho interno. Sem imagem externa, sem animação. Contraste do
+texto branco: 3,6:1 sobre o verde luminoso (só texto grande/negrito
+do logo e do título), 4,7:1 e 5,8:1 sobre os tons onde ficam a frase
+e a navegação.
+
+Ajustes do teste no celular (13 dez 2026): campos de entrada bem
+visíveis como método visual de inserção de dados (borda definida
+`#93AC9A`, fundo `#F7FAF7` destacado do cartão branco, espaçamento
+generoso, foco com anel verde; a caixa de endereço com borda verde de
+2px); navegação do cabeçalho alinhada e tocável no mobile (o "Sair"
+quebra junto com as demais opções); ações destrutivas em vermelho
+escuro de atenção (`#A01C14`, borda `#C0392B`, fundo `#FDECEA` no
+hover — Apagar mensagem, Remover conquista/imagem, Encerrar projeto,
+× dos chips), sem gritar; "Salvar alterações/perfil" desabilitado em
+cinza até algo diferir do carregado.
 
 ## Logo
 
