@@ -8,6 +8,60 @@
 // "🎙 Gravar": a pessoa grava a voz (MediaRecorder, qualquer navegador)
 // e o servidor transcreve (POST /api/transcrever). Se a transcrição
 // também falhar, avisa e a digitação continua valendo.
+//
+// Detecção ANTES de mostrar o botão (13 dez 2026, a pedido do Fernando
+// testando no Brave): o Brave expõe webkitSpeechRecognition, mas o
+// ditado falha porque depende de serviço do Google, e a leitura em voz
+// também não produz áudio útil. Então este arquivo é a fonte única de
+// verdade para "pode ditar?" e "pode ouvir?", usada por todas as telas
+// (inclusive o bloco único do extracao.js):
+//   - Brave detectado (navigator.brave.isBrave) ou falha já observada
+//     neste navegador (registro no localStorage): o botão de voz já
+//     nasce "🎙 Gravar", sem passar por "Falar" nem por mensagem de
+//     não-suporte, e o "Ouvir" já nasce desabilitado e explicando.
+//   - Como isBrave() é assíncrono, enquanto a detecção não resolve o
+//     botão nasce neutro e desabilitado ("🎙 Preparando…") por um
+//     instante, em vez de piscar de "Falar" para "Gravar".
+
+const CHAVE_DITADO_FALHOU = 'prosperidade-ditado-falhou';
+const CHAVE_OUVIR_FALHOU = 'prosperidade-ouvir-falhou';
+
+function registroLocal(chave) {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(chave) === '1';
+  } catch (e) { return false; }
+}
+
+function gravarRegistroLocal(chave) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(chave, '1');
+  } catch (e) { /* sem localStorage, a detecção do Brave continua valendo */ }
+}
+
+// null = ainda verificando (só quando há como detectar), true/false depois.
+let ehBrave = false;
+
+function detectarBrave() {
+  if (typeof navigator === 'undefined' || !navigator.brave ||
+      typeof navigator.brave.isBrave !== 'function') {
+    ehBrave = false;
+    return;
+  }
+  ehBrave = null;
+  navigator.brave.isBrave()
+    .then((resultado) => { ehBrave = !!resultado; aoResolverDeteccao(); })
+    .catch(() => { ehBrave = false; aoResolverDeteccao(); });
+}
+
+// "Pode ditar?" — true, false, ou null enquanto a detecção do Brave
+// não resolveu (aí o botão fica neutro por um instante).
+function ditadoDisponivel() {
+  if (registroLocal(CHAVE_DITADO_FALHOU)) return false;
+  if (!temReconhecimentoDeVoz()) return false;
+  if (ehBrave === true) return false;
+  if (ehBrave === null) return null;
+  return true;
+}
 
 let reconhecimentoAtivo = null;
 let gravacaoAtiva = null;
@@ -20,14 +74,34 @@ function vozPtBR() {
       || null;
 }
 
-// Estado da leitura em voz: null = ainda verificando as vozes do
-// navegador, true = há voz em português, false = não há (ex.: Brave).
+// Estado da leitura em voz: null = ainda verificando (vozes do
+// navegador e/ou detecção do Brave), true = há voz em português e ela
+// funciona aqui, false = não funciona (ex.: Brave, sem voz pt-BR ou
+// falha de leitura já observada neste navegador).
 let ouvirDisponivel = null;
+let decisaoVozes = null; // o que a lista de vozes do navegador diz
 const TITULO_OUVIR_INDISPONIVEL = 'A leitura em voz em português não está disponível neste navegador. Ela funciona no Google Chrome.';
 
+// "Pode ouvir?" — uma decisão só, combinando Brave, registro local de
+// falha e a lista de vozes. Chamado sempre que uma dessas peças muda.
+function recalcularOuvir() {
+  if (ehBrave === true || registroLocal(CHAVE_OUVIR_FALHOU) || decisaoVozes === false) {
+    ouvirDisponivel = false;
+  } else if (ehBrave === null || decisaoVozes === null) {
+    ouvirDisponivel = null;
+  } else {
+    ouvirDisponivel = true;
+  }
+  atualizarBotoesOuvir();
+}
+
 function atualizarBotoesOuvir() {
-  document.querySelectorAll('[data-falar]').forEach((botao) => {
-    if (!botao.dataset || botao.dataset.falar === undefined) return;
+  // [data-falar]: botões "Ouvir" de texto exibido. [data-ouvir-itens]:
+  // o "Ouvir os itens" do bloco único (extracao.js), que lê os chips —
+  // ele escapou da detecção na fusão dos blocos justamente por não usar
+  // data-falar; agora os dois passam pela mesma fonte de verdade.
+  document.querySelectorAll('[data-falar], [data-ouvir-itens]').forEach((botao) => {
+    if (!botao.dataset || (botao.dataset.falar === undefined && botao.dataset.ouvirItens === undefined)) return;
     if (ouvirDisponivel === false) {
       if (!botao.disabled) botao.disabled = true;
       const rotulo = '🔊 Ouvir indisponível neste navegador';
@@ -46,13 +120,13 @@ function atualizarBotoesOuvir() {
 // voiceschanged, com um prazo curto para decidir mesmo sem ele.
 function verificarVozOuvir() {
   if (!('speechSynthesis' in window)) {
-    ouvirDisponivel = false;
-    atualizarBotoesOuvir();
+    decisaoVozes = false;
+    recalcularOuvir();
     return;
   }
   const decidir = () => {
-    ouvirDisponivel = !!vozPtBR();
-    atualizarBotoesOuvir();
+    decisaoVozes = !!vozPtBR();
+    recalcularOuvir();
   };
   if (window.speechSynthesis.getVoices().length) { decidir(); return; }
   let decidido = false;
@@ -76,6 +150,14 @@ function falar(texto) {
   fala.rate = 1;
   const voz = vozPtBR();
   if (voz) fala.voice = voz;
+  fala.onerror = (evento) => {
+    // Falha de leitura observada neste navegador: registra para as
+    // próximas visitas já nascerem com o "Ouvir" desabilitado.
+    if (evento.error === 'interrupted' || evento.error === 'canceled') return;
+    gravarRegistroLocal(CHAVE_OUVIR_FALHOU);
+    recalcularOuvir();
+    alert('A leitura em voz em português não está disponível neste navegador. Ela funciona no Google Chrome.');
+  };
   window.speechSynthesis.speak(fala);
 }
 
@@ -139,17 +221,71 @@ function mudarParaModoGravacao(campo, botao) {
   botao.dataset.modo = 'gravacao';
   botao.textContent = rotuloBotaoGravar(campo);
   botao.classList.remove('ouvindo');
+  botao.disabled = false;
   botao.title = 'Gravar a voz para transcrever (o ditado deste navegador não funciona aqui)';
+}
+
+// Todos os botões de voz da tela (campos comuns e caixa do bloco único),
+// para a detecção do Brave e a falha observada atualizarem todos de uma
+// vez — não só o botão que foi clicado.
+const botoesVoz = [];
+
+function aplicarEstadoBotaoVoz(registro) {
+  const { botao, campo, tituloFalar, tituloGravar } = registro;
+  if (botao.classList && botao.classList.contains && botao.classList.contains('ouvindo')) return;
+  const disponivel = ditadoDisponivel();
+  if (disponivel === null) {
+    // Detecção do Brave ainda resolvendo: neutro e desabilitado por um
+    // instante, em vez de piscar de "Falar" para "Gravar".
+    botao.disabled = true;
+    botao.textContent = '🎙 Preparando…';
+    botao.title = 'Verificando o suporte a voz neste navegador…';
+  } else if (disponivel === false) {
+    mudarParaModoGravacao(campo, botao);
+    if (tituloGravar) botao.title = tituloGravar;
+  } else {
+    delete botao.dataset.modo;
+    botao.disabled = false;
+    botao.textContent = rotuloBotaoFalar(campo);
+    botao.title = tituloFalar || 'Ditar o texto por voz';
+  }
+}
+
+// Cria o estado inicial do botão de voz de um campo já sabendo se o
+// navegador suporta ditado (Brave/registro local nascem "🎙 Gravar").
+// Usado pelos campos comuns (abaixo) e pela caixa do bloco único
+// (extracao.js) — uma lógica só.
+function configurarBotaoVoz(botao, campo, opcoes) {
+  const registro = {
+    botao,
+    campo,
+    tituloFalar: opcoes && opcoes.tituloFalar,
+    tituloGravar: opcoes && opcoes.tituloGravar,
+  };
+  if (!botoesVoz.some((r) => r.botao === botao)) botoesVoz.push(registro);
+  aplicarEstadoBotaoVoz(registro);
+  return botao;
+}
+
+// A detecção do Brave resolveu: botões de voz e "Ouvir" assumem o
+// estado definitivo de uma vez.
+function aoResolverDeteccao() {
+  botoesVoz.forEach(aplicarEstadoBotaoVoz);
+  recalcularOuvir();
 }
 
 function ouvirPara(campo, botao) {
   if (botao && botao.dataset.modo === 'gravacao') { gravarPara(campo, botao); return; }
-  const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Reconhecimento) {
+  const disponivel = ditadoDisponivel();
+  if (disponivel === null) return; // detecção resolvendo; botão desabilitado
+  if (disponivel === false) {
+    // Brave, registro local de falha ou sem reconhecimento: direto para
+    // a gravação, sem mensagem de não-suporte no caminho.
     mudarParaModoGravacao(campo, botao);
-    alert('Este navegador não aceita o ditado direto. Use o botão "Gravar": você grava a voz e a gente transcreve para você. Digitar também continua valendo.');
+    gravarPara(campo, botao);
     return;
   }
+  const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (reconhecimentoAtivo) { reconhecimentoAtivo.stop(); return; }
 
   const rec = new Reconhecimento();
@@ -178,7 +314,11 @@ function ouvirPara(campo, botao) {
       alert('Permissão de microfone negada. Libere o microfone no navegador para ditar por voz.');
     } else if (evento.error === 'network' || evento.error === 'service-not-allowed') {
       // Ditado do navegador indisponível neste navegador (ex.: Brave):
-      // oferece o modo gravação + transcrição no servidor.
+      // registra a falha para as próximas visitas já nascerem no modo
+      // gravação, troca TODOS os botões de voz da tela e oferece a
+      // gravação + transcrição no servidor.
+      gravarRegistroLocal(CHAVE_DITADO_FALHOU);
+      botoesVoz.forEach(aplicarEstadoBotaoVoz);
       mudarParaModoGravacao(campo, botao);
       alert('O ditado direto não funciona neste navegador. Use o botão "Gravar" que apareceu: você grava a voz e a gente transcreve para você. Digitar também continua valendo.');
       if (reconhecimentoAtivo === rec) reconhecimentoAtivo = null;
@@ -303,22 +443,18 @@ function ativarVozNosCampos() {
     const botao = document.createElement('button');
     botao.type = 'button';
     botao.className = 'secundario voz-btn';
-    if (temReconhecimentoDeVoz()) {
-      botao.textContent = rotuloBotaoFalar(campo);
-      botao.title = ehCampoDeLista(campo)
+    configurarBotaoVoz(botao, campo, {
+      tituloFalar: ehCampoDeLista(campo)
         ? 'Ditar um item da lista por voz (cada ditado vira uma nova linha)'
-        : 'Ditar o texto por voz';
-    } else {
-      // Sem ditado do navegador (ex.: Firefox): já nasce no modo gravação.
-      botao.dataset.modo = 'gravacao';
-      botao.textContent = rotuloBotaoGravar(campo);
-      botao.title = 'Gravar a voz para transcrever';
-    }
+        : 'Ditar o texto por voz',
+      tituloGravar: 'Gravar a voz para transcrever',
+    });
     botao.addEventListener('click', () => ouvirPara(campo, botao));
     campo.insertAdjacentElement('afterend', botao);
   });
 }
 
+detectarBrave();
 verificarVozOuvir();
 
 document.addEventListener('DOMContentLoaded', () => {

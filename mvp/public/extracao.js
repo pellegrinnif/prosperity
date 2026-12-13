@@ -59,19 +59,16 @@ function ativarBlocoItens({ campoId, tipo, exemplo }) {
   bloco.appendChild(linha);
   linha.appendChild(campo);
 
-  // Botão de voz à direita da caixa (🎙 Falar no Chrome/Edge, 🎙 Gravar
-  // onde o ditado não funciona — mesma lógica do voz.js).
+  // Botão de voz à direita da caixa. Quem decide "🎙 Falar" ou
+  // "🎙 Gravar" é o voz.js (fonte única: Brave detectado ou falha já
+  // observada neste navegador já nasce "Gravar", sem mensagem no caminho).
   const botaoVoz = document.createElement('button');
   botaoVoz.type = 'button';
   botaoVoz.className = 'secundario voz-btn bloco-itens-voz';
-  if (temReconhecimentoDeVoz()) {
-    botaoVoz.textContent = rotuloBotaoFalar(campo);
-    botaoVoz.title = 'Ditar por voz — o texto cai na caixa';
-  } else {
-    botaoVoz.dataset.modo = 'gravacao';
-    botaoVoz.textContent = rotuloBotaoGravar(campo);
-    botaoVoz.title = 'Gravar a voz para transcrever — o texto cai na caixa';
-  }
+  configurarBotaoVoz(botaoVoz, campo, {
+    tituloFalar: 'Ditar por voz — o texto cai na caixa',
+    tituloGravar: 'Gravar a voz para transcrever — o texto cai na caixa',
+  });
   botaoVoz.addEventListener('click', () => ouvirPara(campo, botaoVoz));
   linha.appendChild(botaoVoz);
 
@@ -79,11 +76,16 @@ function ativarBlocoItens({ campoId, tipo, exemplo }) {
   resto.innerHTML =
     '<div class="extracao-acoes">' +
     '<button type="button" class="secundario" data-acao="organizar">✨ Organizar</button> ' +
-    '<button type="button" class="secundario" data-acao="ouvir" style="display:none">🔊 Ouvir os itens</button>' +
+    // data-ouvir-itens + data-rotulo-ouvir colocam este botão sob a
+    // mesma detecção dos demais "Ouvir" (voz.js): no Brave ele nasce
+    // desabilitado com o rótulo honesto, como nas outras telas.
+    '<button type="button" class="secundario" data-acao="ouvir" data-ouvir-itens="1" ' +
+    'data-rotulo-ouvir="Ouvir os itens" style="display:none">🔊 Ouvir os itens</button>' +
     '</div>' +
     '<div class="chips" aria-live="polite"></div>' +
     '<p class="muted extracao-aviso" aria-live="polite"></p>';
   bloco.appendChild(resto);
+  if (typeof atualizarBotoesOuvir === 'function') atualizarBotoesOuvir();
 
   const areaChips = resto.querySelector('.chips');
   const aviso = resto.querySelector('.extracao-aviso');
