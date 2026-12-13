@@ -3,7 +3,7 @@ const express = require('express');
 const db = require('../db');
 const { autenticar } = require('../auth');
 const { registrarAuditoria } = require('../audit');
-const { normalizar, normalizarLista, parseLista } = require('../utils/normalize');
+const { normalizar, normalizarLista, parseLista, textoOriginal } = require('../utils/normalize');
 const {
   listarClassificacoes,
   sincronizarClassificacoes,
@@ -58,12 +58,27 @@ async function buscarConsentimentos(usuarioId) {
 // GET /api/users/me — perfil sem senha_hash, com consentimentos.
 router.get('/me', autenticar, async (req, res) => {
   try {
-    const r = await db.query(
-      `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
-              habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em
-       FROM usuarios WHERE id = $1`,
-      [req.usuarioId]
-    );
+    let r;
+    try {
+      // Inclui o texto original do bloco único (13 dez 2026), para a
+      // caixa reabrir com o que a pessoa descreveu.
+      r = await db.query(
+        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                habilidades, competencias, recursos, habilidades_texto, recursos_texto,
+                idioma, ativo, criado_em, atualizado_em
+         FROM usuarios WHERE id = $1`,
+        [req.usuarioId]
+      );
+    } catch (e) {
+      if (e.code !== '42703') throw e; // migração do texto original não aplicada
+      r = await db.query(
+        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em
+         FROM usuarios WHERE id = $1`,
+        [req.usuarioId]
+      );
+      if (r.rows[0]) { r.rows[0].habilidades_texto = null; r.rows[0].recursos_texto = null; }
+    }
     if (r.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
     const usuario = aplicarCampoUnico(r.rows[0]);
     usuario.consentimentos = await buscarConsentimentos(req.usuarioId);
@@ -89,7 +104,7 @@ router.get('/me', autenticar, async (req, res) => {
 
 // PUT /api/users/me — edita perfil (recalcula as colunas *_norm).
 router.put('/me', autenticar, async (req, res) => {
-  const { nome, telefone, localizacao_texto, latitude, longitude, habilidades, competencias, recursos } = req.body || {};
+  const { nome, telefone, localizacao_texto, latitude, longitude, habilidades, competencias, recursos, habilidades_texto, recursos_texto } = req.body || {};
   try {
     const atual = await db.query('SELECT * FROM usuarios WHERE id = $1', [req.usuarioId]);
     if (atual.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
@@ -107,28 +122,51 @@ router.put('/me', autenticar, async (req, res) => {
         );
     const comp = [];
     const rec = recursos === undefined ? u.recursos : parseLista(recursos);
+    // Texto original do bloco único: não enviado mantém o atual.
+    const habTexto = habilidades_texto === undefined ? (u.habilidades_texto ?? null) : textoOriginal(habilidades_texto);
+    const recTexto = recursos_texto === undefined ? (u.recursos_texto ?? null) : textoOriginal(recursos_texto);
 
-    const r = await db.query(
-      `UPDATE usuarios SET
-         nome = $1, telefone = $2, localizacao_texto = $3,
-         latitude = $4, longitude = $5,
-         habilidades = $6, competencias = $7, recursos = $8,
-         habilidades_norm = $9, competencias_norm = $10, recursos_norm = $11,
-         atualizado_em = now()
-       WHERE id = $12
-       RETURNING id, nome, email, telefone, localizacao_texto, latitude, longitude,
-                 habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em`,
-      [
-        nome !== undefined ? nome : u.nome,
-        telefone !== undefined ? telefone : u.telefone,
-        localizacao_texto !== undefined ? localizacao_texto : u.localizacao_texto,
-        latitude === undefined ? u.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
-        longitude === undefined ? u.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
-        hab, comp, rec,
-        normalizarLista(hab), normalizarLista(comp), normalizarLista(rec),
-        req.usuarioId,
-      ]
-    );
+    const valores = [
+      nome !== undefined ? nome : u.nome,
+      telefone !== undefined ? telefone : u.telefone,
+      localizacao_texto !== undefined ? localizacao_texto : u.localizacao_texto,
+      latitude === undefined ? u.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
+      longitude === undefined ? u.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
+      hab, comp, rec,
+      normalizarLista(hab), normalizarLista(comp), normalizarLista(rec),
+    ];
+    let r;
+    try {
+      r = await db.query(
+        `UPDATE usuarios SET
+           nome = $1, telefone = $2, localizacao_texto = $3,
+           latitude = $4, longitude = $5,
+           habilidades = $6, competencias = $7, recursos = $8,
+           habilidades_norm = $9, competencias_norm = $10, recursos_norm = $11,
+           habilidades_texto = $12, recursos_texto = $13,
+           atualizado_em = now()
+         WHERE id = $14
+         RETURNING id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                   habilidades, competencias, recursos, habilidades_texto, recursos_texto,
+                   idioma, ativo, criado_em, atualizado_em`,
+        [...valores, habTexto, recTexto, req.usuarioId]
+      );
+    } catch (err) {
+      if (err.code !== '42703') throw err; // migração do texto original não aplicada
+      r = await db.query(
+        `UPDATE usuarios SET
+           nome = $1, telefone = $2, localizacao_texto = $3,
+           latitude = $4, longitude = $5,
+           habilidades = $6, competencias = $7, recursos = $8,
+           habilidades_norm = $9, competencias_norm = $10, recursos_norm = $11,
+           atualizado_em = now()
+         WHERE id = $12
+         RETURNING id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                   habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em`,
+        [...valores, req.usuarioId]
+      );
+      if (r.rows[0]) { r.rows[0].habilidades_texto = null; r.rows[0].recursos_texto = null; }
+    }
     const usuario = aplicarCampoUnico(r.rows[0]);
     usuario.consentimentos = await buscarConsentimentos(req.usuarioId);
     // Classifica as habilidades pela CBO e os recursos por categoria

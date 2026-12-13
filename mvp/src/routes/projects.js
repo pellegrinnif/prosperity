@@ -9,7 +9,7 @@ const db = require('../db');
 const { autenticar } = require('../auth');
 const { registrarAuditoria } = require('../audit');
 const { enviarEmail } = require('../mailer');
-const { normalizarLista, parseLista } = require('../utils/normalize');
+const { normalizarLista, parseLista, textoOriginal } = require('../utils/normalize');
 const { sincronizarClassificacoesProjeto } = require('../utils/cbo');
 const { sincronizarCategorias } = require('../utils/recursos');
 const { pontuarMatch } = require('../utils/match');
@@ -69,6 +69,23 @@ function parseListaFormulario(valor) {
     try { return parseLista(JSON.parse(valor)); } catch (e) { /* cai para o texto */ }
   }
   return parseLista(valor);
+}
+
+// Tenta as consultas na ordem dada, pulando para a próxima quando uma
+// coluna ainda não existe (42703: migração não aplicada). As colunas
+// opcionais hoje são imagem_path e as do texto original do bloco único
+// (habilidades_necessarias_texto/recursos_necessarios_texto, 13 dez 2026).
+async function consultarComFallback(tentativas) {
+  let ultimoErro = null;
+  for (const { sql, params } of tentativas) {
+    try {
+      return await db.query(sql, params);
+    } catch (err) {
+      if (err.code !== '42703') throw err;
+      ultimoErro = err;
+    }
+  }
+  throw ultimoErro;
 }
 
 // Classifica habilidades (CBO) e recursos (categorias) do projeto.
@@ -366,7 +383,7 @@ router.get('/mine', autenticar, async (req, res) => {
 // (JPG/PNG/WebP até 5 MB). Nos dois casos classifica habilidades (CBO) e
 // recursos (categorias) para o match graduado.
 router.post('/', autenticar, receberImagem, async (req, res) => {
-  const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios } = req.body || {};
+  const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto } = req.body || {};
   if (!titulo || !descricao) {
     if (req.file) apagarArquivoImagem(req.file.filename);
     return res.status(400).json({ erro: 'Título e descrição são obrigatórios.' });
@@ -375,6 +392,8 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
   try {
     const hab = parseListaFormulario(habilidades_necessarias);
     const rec = parseListaFormulario(recursos_necessarios);
+    const habTexto = textoOriginal(habilidades_necessarias_texto) ?? null;
+    const recTexto = textoOriginal(recursos_necessarios_texto) ?? null;
     const valores = [
       titulo, descricao, req.usuarioId,
       localizacao_texto || null,
@@ -382,32 +401,28 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
       longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
       hab, rec, normalizarLista(hab), normalizarLista(rec),
     ];
-    let projeto;
-    try {
-      const r = await db.query(
-        `INSERT INTO projetos
+    const base = `INSERT INTO projetos
            (titulo, descricao, dono_id, localizacao_texto, latitude, longitude,
             habilidades_necessarias, recursos_necessarios,
-            habilidades_necessarias_norm, recursos_necessarios_norm, imagem_path)
+            habilidades_necessarias_norm, recursos_necessarios_norm`;
+    // Variantes conforme as migrações aplicadas (imagem e/ou texto
+    // original); sem as colunas, cria o projeto só com os itens.
+    const r = await consultarComFallback([
+      { sql: `${base}, imagem_path, habilidades_necessarias_texto, recursos_necessarios_texto)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        params: [...valores, imagemPath, habTexto, recTexto] },
+      { sql: `${base}, imagem_path)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-        [...valores, imagemPath]
-      );
-      projeto = r.rows[0];
-    } catch (err) {
-      // Coluna imagem_path ainda não existe (migração nova não aplicada):
-      // cria o projeto sem imagem em vez de falhar.
-      if (err.code !== '42703') throw err;
-      apagarArquivoImagem(imagemPath);
-      const r = await db.query(
-        `INSERT INTO projetos
-           (titulo, descricao, dono_id, localizacao_texto, latitude, longitude,
-            habilidades_necessarias, recursos_necessarios,
-            habilidades_necessarias_norm, recursos_necessarios_norm)
+        params: [...valores, imagemPath] },
+      { sql: `${base}, habilidades_necessarias_texto, recursos_necessarios_texto)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        params: [...valores, habTexto, recTexto] },
+      { sql: `${base})
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-        valores
-      );
-      projeto = r.rows[0];
-    }
+        params: valores },
+    ]);
+    const projeto = r.rows[0];
+    if (imagemPath && !projeto.imagem_path) apagarArquivoImagem(imagemPath);
     await classificarProjeto(projeto.id, hab, rec);
     return res.status(201).json({ projeto });
   } catch (err) {
@@ -511,7 +526,7 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
       if (req.file) apagarArquivoImagem(req.file.filename);
       return res.status(403).json({ erro: 'Somente o dono do projeto pode editá-lo.' });
     }
-    const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, imagem_remover } = req.body || {};
+    const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto, imagem_remover } = req.body || {};
     // Mesma validação da criação: título e descrição não podem ficar vazios.
     if ((titulo !== undefined && !String(titulo).trim()) ||
         (descricao !== undefined && !String(descricao).trim())) {
@@ -520,6 +535,13 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
     }
     const hab = habilidades_necessarias === undefined ? projeto.habilidades_necessarias : parseListaFormulario(habilidades_necessarias);
     const rec = recursos_necessarios === undefined ? projeto.recursos_necessarios : parseListaFormulario(recursos_necessarios);
+    // Texto original do bloco único: não enviado mantém o atual.
+    const habTexto = habilidades_necessarias_texto === undefined
+      ? (projeto.habilidades_necessarias_texto ?? null)
+      : textoOriginal(habilidades_necessarias_texto);
+    const recTexto = recursos_necessarios_texto === undefined
+      ? (projeto.recursos_necessarios_texto ?? null)
+      : textoOriginal(recursos_necessarios_texto);
     const removerImagem = imagem_remover === true || imagem_remover === 'true';
     const novaImagem = req.file ? '/uploads/' + req.file.filename : null;
     const imagemFinal = novaImagem || (removerImagem ? null : projeto.imagem_path || null);
@@ -531,32 +553,31 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
       longitude === undefined ? projeto.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),
       hab, rec, normalizarLista(hab), normalizarLista(rec),
     ];
-    let atualizado;
-    try {
-      const r = await db.query(
-        `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
+    const base = `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
            latitude = $4, longitude = $5,
            habilidades_necessarias = $6, recursos_necessarios = $7,
-           habilidades_necessarias_norm = $8, recursos_necessarios_norm = $9,
-           imagem_path = $10, atualizado_em = now()
-         WHERE id = $11 RETURNING *`,
-        [...valores, imagemFinal, req.params.id]
-      );
-      atualizado = r.rows[0];
-    } catch (err) {
-      if (err.code !== '42703') throw err; // sem a coluna imagem_path ainda
-      apagarArquivoImagem(novaImagem);
-      const r = await db.query(
-        `UPDATE projetos SET titulo = $1, descricao = $2, localizacao_texto = $3,
-           latitude = $4, longitude = $5,
-           habilidades_necessarias = $6, recursos_necessarios = $7,
-           habilidades_necessarias_norm = $8, recursos_necessarios_norm = $9,
+           habilidades_necessarias_norm = $8, recursos_necessarios_norm = $9`;
+    // Variantes conforme as migrações aplicadas (imagem e/ou texto original).
+    const r = await consultarComFallback([
+      { sql: `${base}, imagem_path = $10,
+           habilidades_necessarias_texto = $11, recursos_necessarios_texto = $12,
            atualizado_em = now()
+         WHERE id = $13 RETURNING *`,
+        params: [...valores, imagemFinal, habTexto, recTexto, req.params.id] },
+      { sql: `${base}, imagem_path = $10, atualizado_em = now()
+         WHERE id = $11 RETURNING *`,
+        params: [...valores, imagemFinal, req.params.id] },
+      { sql: `${base},
+           habilidades_necessarias_texto = $10, recursos_necessarios_texto = $11,
+           atualizado_em = now()
+         WHERE id = $12 RETURNING *`,
+        params: [...valores, habTexto, recTexto, req.params.id] },
+      { sql: `${base}, atualizado_em = now()
          WHERE id = $10 RETURNING *`,
-        [...valores, req.params.id]
-      );
-      atualizado = r.rows[0];
-    }
+        params: [...valores, req.params.id] },
+    ]);
+    const atualizado = r.rows[0];
+    if (novaImagem && atualizado.imagem_path !== novaImagem) apagarArquivoImagem(novaImagem);
     // Imagem trocada ou removida: apaga o arquivo anterior.
     if ((novaImagem || removerImagem) && projeto.imagem_path && projeto.imagem_path !== imagemFinal) {
       apagarArquivoImagem(projeto.imagem_path);

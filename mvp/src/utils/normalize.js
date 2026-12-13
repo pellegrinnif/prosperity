@@ -57,4 +57,14 @@ function parseLista(valor) {
   return [];
 }
 
-module.exports = { normalizar, normalizarLista, parseLista };
+// Texto original descrito pela pessoa no bloco único de habilidades/
+// recursos (13 dez 2026): guardado junto com os itens organizados.
+// undefined = campo não enviado (manter o atual); vazio vira null.
+function textoOriginal(valor) {
+  if (valor === undefined) return undefined;
+  if (valor === null) return null;
+  const texto = String(valor).trim().slice(0, 5000);
+  return texto || null;
+}
+
+module.exports = { normalizar, normalizarLista, parseLista, textoOriginal };

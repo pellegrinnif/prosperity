@@ -31,10 +31,12 @@
     <input id="latitude" type="number" step="any" placeholder="-20.8115">
     <label for="longitude">Longitude (opcional)</label>
     <input id="longitude" type="number" step="any" placeholder="-49.3755">
-    <label for="habilidades_necessarias">Habilidades necessárias (uma por linha ou separadas por vírgula)</label>
-    <textarea id="habilidades_necessarias" data-lista="1" placeholder="pintores, jardineiros, pedreiros"></textarea>
-    <label for="recursos_necessarios">Recursos necessários (um por linha ou separados por vírgula)</label>
-    <textarea id="recursos_necessarios" data-lista="1" placeholder="madeira, tintas, cimento"></textarea>
+    <label for="habilidades_necessarias">Habilidades necessárias</label>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
+    <textarea id="habilidades_necessarias"></textarea>
+    <label for="recursos_necessarios">Recursos necessários</label>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
+    <textarea id="recursos_necessarios"></textarea>
     <button type="submit">Criar projeto</button>
   </form>
 </main>
@@ -47,8 +49,8 @@
   await exigirLogin();
 })();
 
-ativarExtracao({ campoListaId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
-ativarExtracao({ campoListaId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
+const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
 
 // Prévia da imagem escolhida, antes de enviar.
 document.getElementById('imagem').addEventListener('change', (e) => {
@@ -73,8 +75,10 @@ document.getElementById('form-projeto').addEventListener('submit', async (e) => 
     if (localizacao) dados.append('localizacao_texto', localizacao);
     if (lat !== '') dados.append('latitude', lat);
     if (lng !== '') dados.append('longitude', lng);
-    dados.append('habilidades_necessarias', JSON.stringify(campoParaLista(document.getElementById('habilidades_necessarias').value)));
-    dados.append('recursos_necessarios', JSON.stringify(campoParaLista(document.getElementById('recursos_necessarios').value)));
+    dados.append('habilidades_necessarias', JSON.stringify(blocoHabilidades.obter().itens));
+    dados.append('habilidades_necessarias_texto', blocoHabilidades.obter().texto);
+    dados.append('recursos_necessarios', JSON.stringify(blocoRecursos.obter().itens));
+    dados.append('recursos_necessarios_texto', blocoRecursos.obter().texto);
     const arquivoImagem = document.getElementById('imagem').files[0];
     if (arquivoImagem) dados.append('imagem', arquivoImagem);
     const { projeto } = await api('/projects', { method: 'POST', body: dados });

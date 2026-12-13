@@ -1,12 +1,26 @@
-// Extração de itens de texto livre/ditado com confirmação em chips
-// (12 dez 2026). A pessoa escreve ou dita do jeito dela, toca em
-// "Organizar", confere os itens propostos (pode corrigir e remover) e
-// confirma: os itens entram na lista um-por-linha de sempre. Quem
-// preferir digitar item a item na lista continua podendo — nada muda.
+// Bloco único de habilidades/recursos (13 dez 2026, fusão dos dois
+// blocos antigos a pedido do Fernando ao validar a release f30b130).
 //
-// Uso: ativarExtracao({ campoListaId: 'habilidades', tipo: 'habilidades' })
-// O botão de voz no campo livre vem do voz.js (🎙 Falar), como nos
-// outros campos de texto.
+// Antes havia dois blocos redundantes: a lista "um por linha ou
+// separados por vírgula" e o "conte do seu jeito" com Organizar. Agora
+// é uma caixa só, com este procedimento:
+//   1. a pessoa descreve por texto ou por voz (botão 🎙 à direita da
+//      caixa; se for voz, o ditado/transcrição cai na caixa);
+//   2. toca em ✨ Organizar e o sistema propõe os itens como chips
+//      editáveis/removíveis (com CBO/categoria), para conferir e ajustar;
+//   3. ao salvar, a tela envia o texto original da caixa E os itens.
+// Digitar item a item continua valendo: um item por linha ou separados
+// por vírgulas, e o Organizar devolve o mesmo conjunto de chips. Se a
+// pessoa salvar sem organizar, os itens saem da separação por
+// linha/vírgula da própria caixa (nada se perde).
+//
+// Uso nas telas:
+//   const bloco = ativarBlocoItens({ campoId: 'habilidades',
+//     tipo: 'habilidades', exemplo: 'Ex.: ...' });
+//   bloco.definir({ texto, itens });   // ao reabrir perfil/edição
+//   const { texto, itens } = bloco.obter();  // ao salvar
+// `itens` em definir() pode ser lista de textos ou de objetos
+// { texto, cbo_codigo, cbo_titulo } / { texto, categoria }.
 
 const ROTULOS_CATEGORIA_UI = {
   materiais: 'Materiais',
@@ -20,39 +34,63 @@ const ROTULOS_CATEGORIA_UI = {
   outros: 'Outros',
 };
 
-function ativarExtracao({ campoListaId, tipo, exemplo }) {
-  const campoLista = document.getElementById(campoListaId);
-  if (!campoLista || document.getElementById('extracao-' + campoListaId)) return;
+const blocosItens = {};
+
+function ativarBlocoItens({ campoId, tipo, exemplo }) {
+  if (blocosItens[campoId]) return blocosItens[campoId];
+  const campo = document.getElementById(campoId);
+  if (!campo) return null;
+
+  // A caixa é o textarea que já existe na tela (mesmo id de sempre).
+  // data-bloco-itens avisa o voz.js: ditado como texto livre e nada de
+  // anexar outro botão de voz — o daqui fica à direita da caixa.
+  campo.dataset.blocoItens = '1';
+  campo.dataset.voz = 'ok';
+  if (exemplo && !campo.placeholder) campo.placeholder = exemplo;
+  if (!campo.rows || campo.rows < 3) campo.rows = 3;
 
   const bloco = document.createElement('div');
-  bloco.className = 'extracao';
-  bloco.id = 'extracao-' + campoListaId;
-  const idLivre = 'livre-' + campoListaId;
-  bloco.innerHTML =
-    '<label for="' + idLivre + '">Ou conte do seu jeito, falando ou escrevendo — a gente organiza para você</label>' +
-    '<textarea id="' + idLivre + '" rows="3" placeholder="' + escapeHtml(exemplo || '') + '"></textarea>' +
+  bloco.className = 'bloco-itens';
+  bloco.id = 'bloco-' + campoId;
+  campo.insertAdjacentElement('beforebegin', bloco);
+
+  const linha = document.createElement('div');
+  linha.className = 'bloco-itens-linha';
+  bloco.appendChild(linha);
+  linha.appendChild(campo);
+
+  // Botão de voz à direita da caixa (🎙 Falar no Chrome/Edge, 🎙 Gravar
+  // onde o ditado não funciona — mesma lógica do voz.js).
+  const botaoVoz = document.createElement('button');
+  botaoVoz.type = 'button';
+  botaoVoz.className = 'secundario voz-btn bloco-itens-voz';
+  if (temReconhecimentoDeVoz()) {
+    botaoVoz.textContent = rotuloBotaoFalar(campo);
+    botaoVoz.title = 'Ditar por voz — o texto cai na caixa';
+  } else {
+    botaoVoz.dataset.modo = 'gravacao';
+    botaoVoz.textContent = rotuloBotaoGravar(campo);
+    botaoVoz.title = 'Gravar a voz para transcrever — o texto cai na caixa';
+  }
+  botaoVoz.addEventListener('click', () => ouvirPara(campo, botaoVoz));
+  linha.appendChild(botaoVoz);
+
+  const resto = document.createElement('div');
+  resto.innerHTML =
     '<div class="extracao-acoes">' +
-    '<button type="button" class="secundario" data-acao="organizar">✨ Organizar</button>' +
+    '<button type="button" class="secundario" data-acao="organizar">✨ Organizar</button> ' +
+    '<button type="button" class="secundario" data-acao="ouvir" style="display:none">🔊 Ouvir os itens</button>' +
     '</div>' +
     '<div class="chips" aria-live="polite"></div>' +
-    '<p class="muted extracao-aviso" aria-live="polite"></p>' +
-    '<div class="extracao-acoes" data-confirmar style="display:none">' +
-    '<button type="button" data-acao="confirmar">Confirmar e colocar na lista</button> ' +
-    '<button type="button" class="secundario" data-acao="ouvir">🔊 Ouvir os itens</button>' +
-    '</div>';
-  // Insere depois do botão de voz do campo de lista, se ele já existir.
-  const botaoVoz = campoLista.nextElementSibling;
-  if (botaoVoz && botaoVoz.classList && botaoVoz.classList.contains('voz-btn')) {
-    botaoVoz.insertAdjacentElement('afterend', bloco);
-  } else {
-    campoLista.insertAdjacentElement('afterend', bloco);
-  }
+    '<p class="muted extracao-aviso" aria-live="polite"></p>';
+  bloco.appendChild(resto);
 
-  const campoLivre = bloco.querySelector('#' + CSS.escape(idLivre));
-  const areaChips = bloco.querySelector('.chips');
-  const aviso = bloco.querySelector('.extracao-aviso');
-  const areaConfirmar = bloco.querySelector('[data-confirmar]');
-  let itens = [];
+  const areaChips = resto.querySelector('.chips');
+  const aviso = resto.querySelector('.extracao-aviso');
+  const botaoOuvirItens = resto.querySelector('[data-acao="ouvir"]');
+
+  let itens = [];          // chips atuais: [{ texto, cbo_codigo, cbo_titulo, categoria }]
+  let textoOrganizado = null; // texto da caixa quando os chips foram gerados/carregados
 
   function rotuloItem(item) {
     if (tipo === 'habilidades') {
@@ -71,7 +109,7 @@ function ativarExtracao({ campoListaId, tipo, exemplo }) {
         '<button type="button" class="chip-remover" data-remover="' + i + '" aria-label="Remover ' + escapeHtml(item.texto) + '">×</button>' +
         '</span>';
     }).join('');
-    areaConfirmar.style.display = itens.length ? 'block' : 'none';
+    botaoOuvirItens.style.display = itens.length ? '' : 'none';
     areaChips.querySelectorAll('[data-remover]').forEach((b) => {
       b.addEventListener('click', () => {
         itens.splice(Number(b.dataset.remover), 1);
@@ -90,12 +128,21 @@ function ativarExtracao({ campoListaId, tipo, exemplo }) {
     });
   }
 
-  bloco.querySelector('[data-acao="organizar"]').addEventListener('click', async () => {
-    const texto = campoLivre.value.trim();
+  // Se a pessoa mexer na caixa depois de organizar, os chips podem não
+  // refletir mais o texto: avisa para organizar de novo. Ao salvar sem
+  // organizar de novo, valem os itens da separação linha/vírgula.
+  campo.addEventListener('input', () => {
+    if (itens.length && textoOrganizado !== null && campo.value.trim() !== textoOrganizado) {
+      aviso.textContent = 'Você alterou o texto — toque em ✨ Organizar para atualizar os itens.';
+    }
+  });
+
+  resto.querySelector('[data-acao="organizar"]').addEventListener('click', async () => {
+    const texto = campo.value.trim();
     aviso.textContent = '';
     if (!texto) {
       aviso.textContent = 'Escreva ou dite um texto primeiro — do seu jeito, sem se preocupar com vírgulas.';
-      campoLivre.focus();
+      campo.focus();
       return;
     }
     aviso.textContent = 'Organizando…';
@@ -105,37 +152,48 @@ function ativarExtracao({ campoListaId, tipo, exemplo }) {
         body: JSON.stringify({ texto, tipo }),
       });
       itens = propostos || [];
+      textoOrganizado = texto;
       renderizarChips();
       aviso.textContent = itens.length
         ? 'Confira os itens abaixo — toque num item para corrigir, ou no × para remover. ' +
           (fonte === 'ia' ? 'Organizado com ajuda de IA.' : 'Organizado automaticamente.')
-        : 'Não encontrei itens nesse texto. Tente contar de outro jeito, ou digite um item por linha na lista acima.';
+        : 'Não encontrei itens nesse texto. Tente contar de outro jeito, ou digite um item por linha.';
     } catch (e) {
       aviso.textContent = e.message;
     }
   });
 
-  bloco.querySelector('[data-acao="confirmar"]').addEventListener('click', () => {
-    if (!itens.length) return;
-    const existentes = campoParaLista(campoLista.value);
-    const vistos = new Set(existentes.map((t) => t.toLowerCase()));
-    for (const item of itens) {
-      if (!vistos.has(item.texto.toLowerCase())) {
-        existentes.push(item.texto);
-        vistos.add(item.texto.toLowerCase());
-      }
-    }
-    campoLista.value = existentes.join('\n');
-    campoLista.dispatchEvent(new Event('input', { bubbles: true }));
-    itens = [];
-    campoLivre.value = '';
-    renderizarChips();
-    aviso.textContent = 'Itens colocados na lista acima. Confira e salve quando estiver pronto.';
-    campoLista.focus();
-  });
-
-  bloco.querySelector('[data-acao="ouvir"]').addEventListener('click', () => {
+  botaoOuvirItens.addEventListener('click', () => {
     if (!itens.length) return;
     falar('Itens encontrados: ' + itens.map((i) => i.texto).join(', ') + '.');
   });
+
+  const apiBloco = {
+    // Ao reabrir perfil/edição: caixa com o texto original salvo (ou os
+    // itens juntos, em dados antigos sem texto) e chips atuais.
+    definir({ texto, itens: itensSalvos } = {}) {
+      itens = (itensSalvos || []).map((item) =>
+        typeof item === 'string' ? { texto: item } : { ...item, texto: item.texto || item.texto_original || '' }
+      ).filter((item) => item.texto);
+      campo.value = (texto && String(texto).trim())
+        ? String(texto)
+        : itens.map((i) => i.texto).join(', ');
+      textoOrganizado = campo.value.trim();
+      aviso.textContent = '';
+      renderizarChips();
+    },
+    // Ao salvar: texto original da caixa + itens. Chips valem quando
+    // foram organizados/carregados e a caixa não mudou depois; senão os
+    // itens saem da separação por linha/vírgula da caixa.
+    obter() {
+      const texto = campo.value.trim();
+      const chipsValem = itens.length > 0 && textoOrganizado !== null && texto === textoOrganizado;
+      return {
+        texto,
+        itens: chipsValem ? itens.map((i) => i.texto) : campoParaLista(texto),
+      };
+    },
+  };
+  blocosItens[campoId] = apiBloco;
+  return apiBloco;
 }

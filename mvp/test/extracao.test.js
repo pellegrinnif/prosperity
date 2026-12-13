@@ -4,6 +4,14 @@
 const assert = require('node:assert');
 const { separarItens, extrairFallback } = require('../src/utils/extracao');
 const { classificarCategoria } = require('../src/utils/recursos');
+const { textoOriginal } = require('../src/utils/normalize');
+
+// --- Texto original do bloco único (13 dez 2026) ---
+assert.strictEqual(textoOriginal(undefined), undefined); // não enviado: manter o atual
+assert.strictEqual(textoOriginal(null), null);
+assert.strictEqual(textoOriginal('   '), null);
+assert.strictEqual(textoOriginal('  eu sei pintar  '), 'eu sei pintar');
+assert.strictEqual(textoOriginal('a'.repeat(6000)).length, 5000);
 
 // --- Separação de itens do texto livre/ditado ---
 assert.deepStrictEqual(

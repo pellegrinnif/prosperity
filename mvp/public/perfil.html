@@ -37,11 +37,13 @@
     <label for="longitude">Longitude</label>
     <input id="longitude" type="number" step="any">
 
-    <label for="habilidades">O que você sabe e gosta de fazer (um item por linha)</label>
-    <textarea id="habilidades" data-lista="1" rows="4"></textarea>
+    <label for="habilidades">O que você sabe e gosta de fazer</label>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens antes de salvar.</p>
+    <textarea id="habilidades" rows="4"></textarea>
 
-    <label for="recursos">Recursos que você pode oferecer (um por linha)</label>
-    <textarea id="recursos" data-lista="1" rows="4"></textarea>
+    <label for="recursos">Recursos que você pode oferecer</label>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens antes de salvar.</p>
+    <textarea id="recursos" rows="4"></textarea>
 
     <button type="submit">Salvar perfil</button>
   </form>
@@ -89,8 +91,24 @@ async function carregar() {
   document.getElementById('localizacao_texto').value = eu.localizacao_texto || '';
   document.getElementById('latitude').value = eu.latitude ?? '';
   document.getElementById('longitude').value = eu.longitude ?? '';
-  document.getElementById('habilidades').value = (eu.habilidades || []).join('\n');
-  document.getElementById('recursos').value = (eu.recursos || []).join('\n');
+  // Bloco único: caixa com o texto original salvo e chips atuais
+  // (com CBO/categoria quando a classificação já existe).
+  const cboPorTexto = {};
+  (eu.classificacoes || []).forEach((c) => { cboPorTexto[c.texto_original] = c; });
+  blocoHabilidades.definir({
+    texto: eu.habilidades_texto,
+    itens: (eu.habilidades || []).map((t) => cboPorTexto[t]
+      ? { texto: t, cbo_codigo: cboPorTexto[t].cbo_codigo, cbo_titulo: cboPorTexto[t].cbo_titulo }
+      : t),
+  });
+  const categoriaPorTexto = {};
+  (eu.categorias_recursos || []).forEach((c) => { categoriaPorTexto[c.texto_original] = c; });
+  blocoRecursos.definir({
+    texto: eu.recursos_texto,
+    itens: (eu.recursos || []).map((t) => categoriaPorTexto[t]
+      ? { texto: t, categoria: categoriaPorTexto[t].categoria }
+      : t),
+  });
   document.getElementById('consentimentos').innerHTML = (eu.consentimentos || []).map((c) =>
     '<label class="consentimento"><input type="checkbox" data-tipo="' + escapeHtml(c.tipo_consentimento) + '"' +
     (c.aceito ? ' checked' : '') + ' onchange="alterarConsentimento(this)">' +
@@ -208,8 +226,10 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
         localizacao_texto: document.getElementById('localizacao_texto').value.trim(),
         latitude: lat === '' ? null : Number(lat),
         longitude: lng === '' ? null : Number(lng),
-        habilidades: campoParaLista(document.getElementById('habilidades').value),
-        recursos: campoParaLista(document.getElementById('recursos').value),
+        habilidades: blocoHabilidades.obter().itens,
+        habilidades_texto: blocoHabilidades.obter().texto,
+        recursos: blocoRecursos.obter().itens,
+        recursos_texto: blocoRecursos.obter().texto,
       }),
     });
     document.getElementById('ok').textContent = 'Perfil salvo.';
@@ -217,8 +237,8 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
   } catch (err) { mostrarErro('erro', err.message); }
 });
 
-ativarExtracao({ campoListaId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
-ativarExtracao({ campoListaId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
+const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
+const blocoRecursos = ativarBlocoItens({ campoId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
 
 carregar();
 </script>

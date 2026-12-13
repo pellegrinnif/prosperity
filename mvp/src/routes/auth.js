@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
 const { registrarAuditoria } = require('../audit');
-const { normalizar, normalizarLista, parseLista } = require('../utils/normalize');
+const { normalizar, normalizarLista, parseLista, textoOriginal } = require('../utils/normalize');
 const { sincronizarClassificacoes } = require('../utils/cbo');
 const { sincronizarCategorias } = require('../utils/recursos');
 
@@ -59,6 +59,7 @@ router.post('/register', async (req, res) => {
   const {
     nome, email, senha, telefone, localizacao_texto, latitude, longitude,
     habilidades, competencias, recursos, consentimentos,
+    habilidades_texto, recursos_texto,
   } = req.body || {};
 
   if (!nome || !email || !senha) {
@@ -86,22 +87,43 @@ router.post('/register', async (req, res) => {
     const rec = parseLista(recursos);
     const senhaHash = await bcrypt.hash(String(senha), 10);
 
-    const result = await db.query(
-      `INSERT INTO usuarios
-         (nome, email, telefone, senha_hash, localizacao_texto, latitude, longitude,
-          habilidades, competencias, recursos,
-          habilidades_norm, competencias_norm, recursos_norm)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-       RETURNING *`,
-      [
-        nome, email, telefone || null, senhaHash,
-        localizacao_texto || null,
-        latitude === undefined || latitude === null || latitude === '' ? null : Number(latitude),
-        longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
-        hab, comp, rec,
-        normalizarLista(hab), normalizarLista(comp), normalizarLista(rec),
-      ]
-    );
+    const valores = [
+      nome, email, telefone || null, senhaHash,
+      localizacao_texto || null,
+      latitude === undefined || latitude === null || latitude === '' ? null : Number(latitude),
+      longitude === undefined || longitude === null || longitude === '' ? null : Number(longitude),
+      hab, comp, rec,
+      normalizarLista(hab), normalizarLista(comp), normalizarLista(rec),
+    ];
+    let result;
+    try {
+      // Bloco único (13 dez 2026): guarda também o texto original
+      // descrito, junto com os itens organizados.
+      result = await db.query(
+        `INSERT INTO usuarios
+           (nome, email, telefone, senha_hash, localizacao_texto, latitude, longitude,
+            habilidades, competencias, recursos,
+            habilidades_norm, competencias_norm, recursos_norm,
+            habilidades_texto, recursos_texto)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         RETURNING *`,
+        [...valores, textoOriginal(habilidades_texto) ?? null, textoOriginal(recursos_texto) ?? null]
+      );
+    } catch (err) {
+      // Colunas do texto original ainda não existem (migração
+      // db/migration-texto-original.sql não aplicada): cadastra só com
+      // os itens, sem quebrar o fluxo.
+      if (err.code !== '42703') throw err;
+      result = await db.query(
+        `INSERT INTO usuarios
+           (nome, email, telefone, senha_hash, localizacao_texto, latitude, longitude,
+            habilidades, competencias, recursos,
+            habilidades_norm, competencias_norm, recursos_norm)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         RETURNING *`,
+        valores
+      );
+    }
     const usuario = result.rows[0];
 
     // Registra cada consentimento com IP e versão da política "1.0".

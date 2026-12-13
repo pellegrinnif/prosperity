@@ -49,10 +49,12 @@
       <input id="editar-titulo" type="text" required>
       <label for="editar-descricao">Descrição *</label>
       <textarea id="editar-descricao" required></textarea>
-      <label for="habilidades_necessarias">Habilidades necessárias (uma por linha ou separadas por vírgula)</label>
-      <textarea id="habilidades_necessarias" data-lista="1" placeholder="pintores, jardineiros, pedreiros"></textarea>
-      <label for="recursos_necessarios">Recursos necessários (um por linha ou separados por vírgula)</label>
-      <textarea id="recursos_necessarios" data-lista="1" placeholder="madeira, tintas, cimento"></textarea>
+      <label for="habilidades_necessarias">Habilidades necessárias</label>
+      <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
+      <textarea id="habilidades_necessarias"></textarea>
+      <label for="recursos_necessarios">Recursos necessários</label>
+      <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
+      <textarea id="recursos_necessarios"></textarea>
       <button type="submit">Salvar alterações</button>
     </form>
     <p id="editar-ok" class="ok"></p>
@@ -143,10 +145,10 @@ function mostrarAba(aba) {
   if (aba === 'conversa' && temAcessoChat) carregarChat();
 }
 
-// Bloco "conte do seu jeito" + Organizar nas listas da edição, igual ao
-// novo projeto (só aparece para o dono, junto com o formulário).
-ativarExtracao({ campoListaId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
-ativarExtracao({ campoListaId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+// Bloco único de habilidades/recursos na edição, igual ao novo projeto
+// (só aparece para o dono, junto com o formulário).
+const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
+const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
 
 async function carregar() {
   if (!id) { mostrarErro('erro', 'Projeto não informado.'); return; }
@@ -226,8 +228,24 @@ async function carregar() {
       if (!edicaoPreenchida) {
         document.getElementById('editar-titulo').value = projeto.titulo || '';
         document.getElementById('editar-descricao').value = projeto.descricao || '';
-        document.getElementById('habilidades_necessarias').value = (projeto.habilidades_necessarias || []).join('\n');
-        document.getElementById('recursos_necessarios').value = (projeto.recursos_necessarios || []).join('\n');
+        // Bloco único: caixa com o texto original salvo e chips atuais
+        // (com CBO/categoria quando a classificação já existe).
+        const cboPorTexto = {};
+        (dados.classificacoes_cbo || []).forEach((c) => { cboPorTexto[c.texto_original] = c; });
+        blocoHabilidades.definir({
+          texto: projeto.habilidades_necessarias_texto,
+          itens: (projeto.habilidades_necessarias || []).map((t) => cboPorTexto[t]
+            ? { texto: t, cbo_codigo: cboPorTexto[t].cbo_codigo, cbo_titulo: cboPorTexto[t].cbo_titulo }
+            : t),
+        });
+        const categoriaPorTexto = {};
+        (dados.categorias_recursos || []).forEach((c) => { categoriaPorTexto[c.texto_original] = c; });
+        blocoRecursos.definir({
+          texto: projeto.recursos_necessarios_texto,
+          itens: (projeto.recursos_necessarios || []).map((t) => categoriaPorTexto[t]
+            ? { texto: t, categoria: categoriaPorTexto[t].categoria }
+            : t),
+        });
         edicaoPreenchida = true;
       }
     }
@@ -367,8 +385,10 @@ document.getElementById('form-editar').addEventListener('submit', async (e) => {
       body: JSON.stringify({
         titulo,
         descricao,
-        habilidades_necessarias: campoParaLista(document.getElementById('habilidades_necessarias').value),
-        recursos_necessarios: campoParaLista(document.getElementById('recursos_necessarios').value),
+        habilidades_necessarias: blocoHabilidades.obter().itens,
+        habilidades_necessarias_texto: blocoHabilidades.obter().texto,
+        recursos_necessarios: blocoRecursos.obter().itens,
+        recursos_necessarios_texto: blocoRecursos.obter().texto,
       }),
     });
     document.getElementById('editar-ok').textContent =

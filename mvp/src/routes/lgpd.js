@@ -11,12 +11,26 @@ const router = express.Router();
 // GET /api/lgpd/me/export — devolve todos os dados do usuário em JSON.
 router.get('/me/export', autenticar, async (req, res) => {
   try {
-    const usuario = await db.query(
-      `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
-              habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em
-       FROM usuarios WHERE id = $1`,
-      [req.usuarioId]
-    );
+    let usuario;
+    try {
+      // Inclui o texto original do bloco único (13 dez 2026); os projetos
+      // criados já vão completos via SELECT * abaixo.
+      usuario = await db.query(
+        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                habilidades, competencias, recursos, habilidades_texto, recursos_texto,
+                idioma, ativo, criado_em, atualizado_em
+         FROM usuarios WHERE id = $1`,
+        [req.usuarioId]
+      );
+    } catch (e) {
+      if (e.code !== '42703') throw e; // migração do texto original não aplicada
+      usuario = await db.query(
+        `SELECT id, nome, email, telefone, localizacao_texto, latitude, longitude,
+                habilidades, competencias, recursos, idioma, ativo, criado_em, atualizado_em
+         FROM usuarios WHERE id = $1`,
+        [req.usuarioId]
+      );
+    }
     if (usuario.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
 
     const consentimentos = await db.query(
@@ -114,7 +128,7 @@ router.get('/me/export', autenticar, async (req, res) => {
 // DELETE /api/lgpd/me — anonimiza a conta (não apaga registros de auditoria).
 router.delete('/me', autenticar, async (req, res) => {
   try {
-    const r = await db.query(
+    const anonimizar = (comTextoOriginal) => db.query(
       `UPDATE usuarios SET
          nome = 'Usuário removido',
          email = 'removido_' || $1 || '@anonimo.local',
@@ -124,11 +138,20 @@ router.delete('/me', autenticar, async (req, res) => {
          longitude = NULL,
          habilidades = '{}', competencias = '{}', recursos = '{}',
          habilidades_norm = '{}', competencias_norm = '{}', recursos_norm = '{}',
+         ${comTextoOriginal ? 'habilidades_texto = NULL, recursos_texto = NULL,' : ''}
          ativo = FALSE,
          atualizado_em = now()
        WHERE id = $1 RETURNING id`,
       [req.usuarioId]
     );
+    let r;
+    try {
+      // Apaga também o texto original do bloco único (13 dez 2026).
+      r = await anonimizar(true);
+    } catch (e) {
+      if (e.code !== '42703') throw e; // migração do texto original não aplicada
+      r = await anonimizar(false);
+    }
     if (r.rows.length === 0) return res.status(404).json({ erro: 'Usuário não encontrado.' });
 
     // As classificações CBO e as categorias dos recursos são apagadas

@@ -1,6 +1,8 @@
 // Teste headless do voz.js (sem navegador): simula um DOM mínimo e o
 // SpeechRecognition, para verificar que o botão de voz é anexado aos campos
-// de lista e que o ditado acrescenta um NOVO item por linha.
+// de lista, que o ditado acrescenta um NOVO item por linha neles e que a
+// caixa do bloco único de habilidades/recursos (13 dez 2026) recebe o
+// ditado como texto livre, sem botão automático duplicado.
 // Rode com: node test/voz-headless.js
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -18,13 +20,13 @@ function fakeBotao() {
   };
 }
 
-function fakeCampo(id, tag, valor, lista) {
+function fakeCampo(id, tag, valor, lista, blocoItens) {
   return {
     id,
     tagName: tag,
     type: tag === 'TEXTAREA' ? undefined : 'text',
     value: valor,
-    dataset: lista ? { lista: '1' } : {},
+    dataset: blocoItens ? { blocoItens: '1' } : (lista ? { lista: '1' } : {}),
     disabled: false,
     readOnly: false,
     botoes: [],
@@ -35,11 +37,11 @@ function fakeCampo(id, tag, valor, lista) {
 }
 
 const campos = [
-  fakeCampo('habilidades', 'TEXTAREA', 'pedreiro', true),
+  fakeCampo('habilidades', 'TEXTAREA', 'eu sei pintar', false, true),
   fakeCampo('competencias', 'TEXTAREA', '', true),
   fakeCampo('recursos', 'TEXTAREA', 'ferramentas\n', true),
   fakeCampo('descricao', 'TEXTAREA', 'Olá', false),
-  fakeCampo('habilidades_necessarias', 'TEXTAREA', '', true),
+  fakeCampo('habilidades_necessarias', 'TEXTAREA', '', false, true),
   fakeCampo('titulo', 'INPUT', '', false),
 ];
 
@@ -82,10 +84,16 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voz.js'), 
 // Dispara o DOMContentLoaded registrado pelo voz.js.
 (ouvintes.DOMContentLoaded || []).forEach((fn) => fn());
 
-// 1. Botão anexado a todos os campos de texto, com o rótulo certo.
+// 1. Botão anexado aos campos de texto, com o rótulo certo. A caixa do
+// bloco único NÃO recebe botão automático (o extracao.js cria o dela,
+// à direita da caixa).
 for (const campo of campos) {
+  if (campo.dataset.blocoItens === '1') {
+    assert.strictEqual(campo.botoes.length, 0, `campo ${campo.id} do bloco único não deve ganhar botão automático`);
+    continue;
+  }
   assert.strictEqual(campo.botoes.length, 1, `campo ${campo.id} deve ter 1 botão de voz`);
-  const esperado = ['habilidades', 'competencias', 'recursos', 'habilidades_necessarias'].includes(campo.id)
+  const esperado = ['competencias', 'recursos'].includes(campo.id)
     ? '🎙 Falar item'
     : '🎙 Falar';
   assert.strictEqual(campo.botoes[0].textContent, esperado, `rótulo do botão de ${campo.id}`);
@@ -103,9 +111,12 @@ function ditar(campo, transcricao) {
   rec.onend();
 }
 
-// 2. Campo de lista com conteúdo: ditado vira NOVA linha (não cola no item).
-ditar(campos[0], 'pintor');
-assert.strictEqual(campos[0].value, 'pedreiro\npintor');
+// 2. Caixa do bloco único: ditado entra como texto livre, juntado com
+// espaço e sem quebrar nas vírgulas (quem separa é o Organizar).
+sandbox.inserirTextoFalado(campos[0], 'e fazer alvenaria, também cozinho');
+assert.strictEqual(campos[0].value, 'eu sei pintar e fazer alvenaria, também cozinho');
+assert.strictEqual(sandbox.rotuloBotaoFalar(campos[0]), '🎙 Falar');
+assert.strictEqual(sandbox.rotuloBotaoGravar(campos[0]), '🎙 Gravar');
 
 // 3. Campo de lista vazio: "pedreiro, pintor" ditado vira duas linhas.
 ditar(campos[1], 'pedreiro, pintor');
@@ -119,9 +130,9 @@ assert.strictEqual(campos[2].value, 'ferramentas\npincéis');
 ditar(campos[3], 'mundo');
 assert.strictEqual(campos[3].value, 'Olá mundo');
 
-// 6. Campo de lista do projeto (habilidades necessárias).
-ditar(campos[4], 'jardineiros');
-assert.strictEqual(campos[4].value, 'jardineiros');
+// 6. Caixa do bloco único do projeto (habilidades necessárias), vazia.
+sandbox.inserirTextoFalado(campos[4], 'precisamos de pedreiros, pintores e alguém que saiba jardinagem');
+assert.strictEqual(campos[4].value, 'precisamos de pedreiros, pintores e alguém que saiba jardinagem');
 
 // 7. Sem voz em português (caso Brave): getVoices vazio e o prazo de
 // verificação vence — o botão "Ouvir" fica desabilitado e explicando.
@@ -165,4 +176,4 @@ const htmlDisponivel = sandboxChrome.botaoOuvir('Texto do projeto');
 assert.ok(!htmlDisponivel.includes('disabled'), 'com voz pt-BR o Ouvir não pode nascer desabilitado');
 assert.ok(htmlDisponivel.includes('🔊 Ouvir'), 'rótulo normal do Ouvir com voz pt-BR');
 
-console.log('Teste voz headless OK: botões nos campos de lista, ditado como novo item por linha e Ouvir honesto sem voz pt-BR.');
+console.log('Teste voz headless OK: botões nos campos, ditado como novo item por linha nas listas, texto livre na caixa do bloco único e Ouvir honesto sem voz pt-BR.');

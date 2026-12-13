@@ -188,15 +188,18 @@ footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1
 input[type="file"] { margin: 0.25rem 0 0.5rem; font-size: 1rem; }
 .previa-imagem { display: block; max-width: 320px; width: 100%; border-radius: 6px; margin: 0.5rem 0; }
 
-/* Extração de texto livre com chips de confirmação */
-.extracao {
-  border: 1px dashed var(--verde);
-  border-radius: 8px;
-  padding: 0.75rem 1rem;
-  margin: 0.75rem 0 1rem;
-  background: var(--verde-claro);
+/* Bloco único de habilidades/recursos (13 dez 2026): uma caixa só,
+   com o botão de voz à direita e os chips do Organizar embaixo */
+.bloco-itens { margin: 0.25rem 0 1rem; }
+.bloco-itens-linha { display: flex; gap: 0.5rem; align-items: stretch; }
+.bloco-itens-linha textarea { flex: 1; min-width: 0; }
+button.bloco-itens-voz {
+  margin: 0;
+  flex: 0 0 auto;
+  align-self: stretch;
+  padding: 0.6rem 0.8rem;
+  white-space: nowrap;
 }
-.extracao label { margin-top: 0; }
 .extracao-acoes { margin-top: 0.5rem; }
 .extracao-acoes button { margin-top: 0.25rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }

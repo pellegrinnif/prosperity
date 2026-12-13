@@ -51,6 +51,7 @@ psql -d prosperidade -f db/schema.sql
 psql -d prosperidade -f db/seed.sql
 psql -d prosperidade -f db/migration-cbo.sql   # classificações CBO (pode rodar mais de uma vez)
 psql -d prosperidade -f db/migration-extracao-match.sql   # imagem, campo único, extração/match e mídia no chat (idempotente)
+psql -d prosperidade -f db/migration-texto-original.sql   # texto original do bloco único de habilidades/recursos (idempotente)
 ```
 
 **Atualizando uma instalação que já existe** (ex.: o Dell, depois de um `git pull`): rode só a migração nova e reinicie o servidor — ela funde competências em habilidades, classifica os projetos e recursos já cadastrados e cria as colunas de mídia do chat, sem apagar nada:
@@ -58,8 +59,7 @@ psql -d prosperidade -f db/migration-extracao-match.sql   # imagem, campo único
 ```bash
 cd ~/Projetos/prosperity && git pull
 cd mvp
-npm install   # traz a dependência nova (multer, para upload)
-psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-extracao-match.sql
+psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-texto-original.sql
 # pare o servidor com Ctrl+C e suba de novo:
 npm run dev
 ```
@@ -230,6 +230,7 @@ mvp/
     seed.sql     # 3 usuários, 3 projetos, participação, conquista, chat e denúncia de exemplo
     migration-cbo.sql  # tabela classificacoes_cbo + retropreenchimento (idempotente)
     migration-extracao-match.sql  # imagem do projeto, campo único, CBO do projeto, categorias de recursos, mídia no chat (idempotente)
+    migration-texto-original.sql  # colunas do texto original do bloco único (idempotente)
   src/
     server.js    # Express + arquivos de public/ + API em /api
     db.js        # pool do PostgreSQL
@@ -260,7 +261,7 @@ mvp/
     cbo.test.js       # mapa curado de CBO (node test/cbo.test.js)
     extracao.test.js  # extração fallback + dicionário de categorias
     match.test.js     # pontuação graduada do match
-    voz-headless.js   # voz nos campos de lista, sem navegador (node test/voz-headless.js)
+    voz-headless.js   # voz nos campos e na caixa do bloco único, sem navegador (node test/voz-headless.js)
     transcrever.test.js # transcrição e modelos de IA com fetch mockado (503/400/429/502/404)
 ```
 
@@ -290,9 +291,11 @@ Detalhes que importam:
 
 Cadastro e perfil têm **um único campo de lista** no lugar das duas caixas de habilidades e competências. No banco, a lista única mora em `habilidades`; a coluna `competencias` foi mantida por compatibilidade, mas é gravada vazia, e a leitura de perfis antigos junta as competências em habilidades sem duplicar. A API aceita o campo único e também clientes antigos que mandem os dois campos (junta os dois). A classificação CBO vale para a lista única; linhas antigas `origem_lista='competencia'` foram absorvidas pela migração preservando confirmação e correção manual. Os textos de consentimento LGPD não foram alterados.
 
-## Extração de texto livre (12 dez 2026)
+## Bloco único de habilidades/recursos + extração (12–13 dez 2026)
 
-Nas telas de cadastro, perfil e novo projeto, além de digitar item a item (um por linha, com o botão "🎙 Falar item"), a pessoa pode **escrever ou ditar um texto livre** — "eu sei pintar parede e fazer alvenaria, também cozinho" — e tocar em **✨ Organizar**. O servidor (`POST /api/extrair`) propõe os itens como **chips editáveis/removíveis** (com o código CBO ou a categoria embaixo de cada um), e nada é salvo antes de a pessoa confirmar e colocar na lista.
+Cadastro, perfil, novo projeto e edição do projeto têm **um bloco único** por campo (fusão dos dois blocos antigos, pedida pelo Fernando em 13 dez 2026): uma caixa de texto com o botão **🎙 Falar/Gravar à direita**. A pessoa descreve por texto ou por voz — se for voz, o ditado/transcrição cai na caixa — e toca em **✨ Organizar**. O servidor (`POST /api/extrair`) propõe os itens como **chips editáveis/removíveis** (com o código CBO ou a categoria embaixo de cada um), para conferir e ajustar antes de salvar. Digitar item a item continua valendo: um item por linha ou separados por vírgulas, e o Organizar devolve o mesmo conjunto de chips; salvar sem organizar separa a caixa por linha/vírgula (nada se perde).
+
+Ao salvar, guardam-se **as duas coisas**: os itens organizados (listas de sempre + classificações CBO/categorias) e o **texto original** descrito (`habilidades_texto`/`recursos_texto` em `usuarios`; `habilidades_necessarias_texto`/`recursos_necessarios_texto` em `projetos` — ver `db/migration-texto-original.sql`). Ao reabrir perfil/edição, a caixa mostra o texto original salvo e os chips atuais. A API aceita os campos novos (`*_texto`) e continua aceitando clientes antigos só com as listas; sem a migração aplicada, grava só os itens, sem quebrar. O texto original entra na exportação LGPD e é apagado na exclusão/anonimização da conta.
 
 - **Com `GEMINI_API_KEY`:** a IA faz a extração estruturada, com prompt que pede itens limpos e autossuficientes — sem prefixos da fala ("sei", "também sei", "eu consigo"), tecnologias ligadas à habilidade ("programação em Python", "programação em C#", nunca "c#" solto) e verbos completos com complemento ("instalação e configuração de computadores", nunca "sei instalar"). Códigos CBO só são aceitos no formato `9999-99`, como sugestão não confirmada, e o mapa curado tem preferência sobre o código vindo da IA.
 - **Sem chave ou com falha:** fallback determinístico separa por vírgulas, ponto e vírgula, quebras de linha e " e " entre itens, remove prefixos comuns da fala ("eu sei", "também sei", "consigo", "precisamos de", "tenho"... — inclusive combinados, como "e também sei"), deduplica, classifica CBO pelo mapa e categoria pelo dicionário. Nunca inventa código.
@@ -300,11 +303,11 @@ Nas telas de cadastro, perfil e novo projeto, além de digitar item a item (um p
 
 ## Edição do projeto pelo dono (12 dez 2026)
 
-Na página do projeto, o dono vê o formulário **Editar projeto** (título, descrição, habilidades necessárias e recursos necessários, com o mesmo bloco "conte do seu jeito" + Organizar da criação) e continua podendo trocar/remover a imagem. A API é o `PUT /api/projects/:id` de sempre — só o dono (403 para os outros), mesmas validações da criação (título e descrição obrigatórios), recalculando `*_norm`, classificações CBO e categorias de recursos. **As alterações valem para novos matches; quem já participa do projeto continua participando** — as participações existentes não são tocadas, e a nota aparece na tela.
+Na página do projeto, o dono vê o formulário **Editar projeto** (título, descrição, habilidades necessárias e recursos necessários, com o mesmo bloco único de habilidades/recursos da criação) e continua podendo trocar/remover a imagem. A API é o `PUT /api/projects/:id` de sempre — só o dono (403 para os outros), mesmas validações da criação (título e descrição obrigatórios), recalculando `*_norm`, classificações CBO e categorias de recursos. **As alterações valem para novos matches; quem já participa do projeto continua participando** — as participações existentes não são tocadas, e a nota aparece na tela.
 
 ## Transcrição de voz gravada (12 dez 2026)
 
-O ditado do navegador só funciona no Chrome/Edge — no Brave, por exemplo, ele falha com erro "network", e no Firefox nem existe. Para não depender de navegador, quando o reconhecimento não existe ou falha assim, o botão **🎙 Falar** vira **🎙 Gravar** (nos campos de lista, **🎙 Gravar item**): a pessoa grava a voz com o `MediaRecorder`, com contador de tempo e botão **⏹ Parar e transcrever**, e o servidor transcreve com a IA gratuita (`POST /api/transcrever`, timeout de 30s). O texto transcrito entra no campo do mesmo jeito que o ditado (acrescentando; em campo de lista, um item por linha). O caminho do Chrome continua como está quando funciona.
+O ditado do navegador só funciona no Chrome/Edge — no Brave, por exemplo, ele falha com erro "network", e no Firefox nem existe. Para não depender de navegador, quando o reconhecimento não existe ou falha assim, o botão **🎙 Falar** vira **🎙 Gravar**: a pessoa grava a voz com o `MediaRecorder`, com contador de tempo e botão **⏹ Parar e transcrever**, e o servidor transcreve com a IA gratuita (`POST /api/transcrever`, timeout de 30s). O texto transcrito entra no campo do mesmo jeito que o ditado (acrescentando; na caixa do bloco único, como texto livre para o Organizar separar). O caminho do Chrome continua como está quando funciona.
 
 - **Limites:** áudio até 10 MB (gravação até 3 minutos, como a mensagem de voz do chat), formatos webm/ogg/mp4/m4a/wav/mp3. Limite simples por IP em memória para proteger a cota gratuita: 10 transcrições/hora anônimo (a tela de cadastro usa antes de a conta existir), 60/hora autenticado — acima disso, 429 com mensagem clara.
 - **Sem `GEMINI_API_KEY`:** a rota responde 503 ("transcrição indisponível no momento; tente o ditado do Chrome ou digite") e a tela avisa sem travar nada. Falha da IA: 502 claro, e a digitação continua valendo.
@@ -328,7 +331,7 @@ Decisão do Fernando: **imagem e mensagem de voz gravada entram no piloto; víde
 `public/voz.js` usa a Web Speech API do próprio navegador (custo zero), com a transcrição no servidor como alternativa quando o ditado do navegador não funciona (ver "Transcrição de voz gravada" acima):
 
 - **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, edição do projeto, conquista, chat e denúncia. O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Se o reconhecimento não existir ou falhar (erro "network"/"service-not-allowed", como no Brave), o botão vira **🎙 Gravar** e a voz gravada é transcrita pelo servidor; se isso também falhar, avisa e a digitação continua valendo.
-- **🎙 Falar item:** nos campos de lista — "O que você sabe e gosta de fazer" e recursos (cadastro e perfil) e habilidades/recursos necessários (novo projeto) — cada ditado acrescenta um **novo item numa nova linha**, em vez de colar o texto no meio do item anterior. Se o usuário ditar "pedreiro, pintor", viram duas linhas. Implementado em `public/voz.js` (campos marcados com `data-lista="1"`); teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
+- **🎙 Falar na caixa do bloco único:** em habilidades/recursos (cadastro, perfil, novo projeto e edição), o botão fica **à direita da caixa** e o ditado entra como texto livre, juntado com espaço — quem separa em itens é o ✨ Organizar. Nos demais campos de lista que existirem (`data-lista="1"`), cada ditado continua virando um **novo item numa nova linha**. Implementado em `public/voz.js` + `public/extracao.js`; teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
 - **🔊 Ouvir:** botão na descrição do projeto e nas conquistas lê o texto em voz (pt-BR). Se o navegador não tiver voz em português (caso do Brave), o botão nasce **desabilitado** com o rótulo "Ouvir indisponível neste navegador" e a explicação de que funciona no Google Chrome — nada de clicar e nada acontecer (13 dez 2026).
 
 Pensado para os usuários previstos com deficiência visual, deficiência motora e analfabetos funcionais. Testar no navegador do Dell antes do piloto; Safari/Firefox têm suporte parcial ou nulo ao ditado.
@@ -338,7 +341,8 @@ Pensado para os usuários previstos com deficiência visual, deficiência motora
 A partir dos testes no Dell:
 
 - **Chat em aba dedicada:** a página do projeto tem abas **Projeto** (dados, imagem, edição, participantes, conquistas, denúncia) e **Conversa** (chat com texto, foto e voz), grandes e tocáveis no celular, com troca sem recarregar. As mensagens só são buscadas quando a aba Conversa é aberta (e atualizadas a cada abertura). Quem não é dono nem participante aprovado não vê a barra de abas nem a conversa.
-- **Cadastro segmentado:** saiu o texto longo de boas-vindas; entrou uma apresentação curta no topo e orientações curtas junto a cada campo, no momento do preenchimento (por que pedimos localização, habilidades e recursos, o que acontece depois). Campos, consentimentos LGPD e o bloco "conte do seu jeito" + Organizar + voz continuam iguais.
+- **Cadastro segmentado:** saiu o texto longo de boas-vindas; entrou uma apresentação curta no topo e orientações curtas junto a cada campo, no momento do preenchimento (por que pedimos localização, habilidades e recursos, o que acontece depois). Campos e consentimentos LGPD continuam iguais (o bloco de habilidades/recursos virou bloco único no mesmo dia — ver acima).
+- **Bloco único de habilidades/recursos:** fusão dos dois blocos redundantes (lista item a item + "conte do seu jeito") numa caixa só com voz à direita, Organizar e chips, guardando texto original + itens — ver "Bloco único de habilidades/recursos + extração" acima. Exige rodar `db/migration-texto-original.sql` no Dell (idempotente); sem ela, grava só os itens.
 - **Imagem do projeto sem confusão:** o card do dono mostra a **imagem atual** em miniatura (ou avisa que o projeto ainda não tem imagem); o campo de arquivo se chama "Trocar por outra imagem" (ou "Enviar uma imagem"), e o botão Remover só aparece quando há imagem.
 
 ## Classificação CBO das habilidades (10 dez 2026)

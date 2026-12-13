@@ -86,13 +86,16 @@ function pararFala() {
 // Campos de lista (um item por linha ou separado por vírgula): o ditado
 // acrescenta um NOVO item, nunca cola o texto no meio do item anterior.
 // A lista é explícita (data-lista="1" no HTML) com os ids conhecidos como
-// reserva — assim cobre cadastro, perfil e novo projeto.
+// reserva. Exceção: a caixa do bloco único de habilidades/recursos
+// (data-bloco-itens="1", 13 dez 2026) recebe o ditado como texto livre,
+// acrescentado com espaço — quem separa em itens é o botão Organizar.
 const CAMPOS_LISTA = new Set([
   'habilidades', 'recursos',
   'habilidades_necessarias', 'recursos_necessarios',
 ]);
 
 function ehCampoDeLista(campo) {
+  if (campo.dataset.blocoItens === '1') return false;
   return campo.dataset.lista === '1' || CAMPOS_LISTA.has(campo.id);
 }
 
@@ -292,6 +295,9 @@ document.addEventListener('click', (e) => {
 function ativarVozNosCampos() {
   document.querySelectorAll('textarea, input[type="text"]').forEach((campo) => {
     if (campo.dataset.voz === 'ok' || campo.disabled || campo.readOnly) return;
+    // A caixa do bloco único tem o próprio botão de voz, à direita
+    // (criado pelo extracao.js); não anexar outro aqui.
+    if (campo.dataset.blocoItens === '1') return;
     if (['telefone', 'email', 'senha'].includes(campo.id)) return;
     campo.dataset.voz = 'ok';
     const botao = document.createElement('button');

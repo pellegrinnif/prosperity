@@ -51,13 +51,13 @@
     <label for="longitude">Longitude (opcional)</label>
     <input id="longitude" type="number" step="any" placeholder="-49.3755">
 
-    <label for="habilidades">O que você sabe e gosta de fazer (uma por linha ou separadas por vírgula)</label>
-    <p class="ajuda">Muitas iniciativas precisam exatamente do que você já sabe — às vezes sem saber que você está por perto. Vale profissão e também o que você faz por gosto. Pode digitar, ditar por voz ou contar do seu jeito no bloco verde abaixo.</p>
-    <textarea id="habilidades" data-lista="1" placeholder="pintor&#10;pedreiro&#10;bordado à mão"></textarea>
+    <label for="habilidades">O que você sabe e gosta de fazer</label>
+    <p class="ajuda">Muitas iniciativas precisam exatamente do que você já sabe — às vezes sem saber que você está por perto. Vale profissão e também o que você faz por gosto. Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
+    <textarea id="habilidades"></textarea>
 
-    <label for="recursos">Recursos que você pode oferecer (um por linha ou separados por vírgula)</label>
-    <p class="ajuda">Tempo, conhecimento, ferramentas, apoio, experiência — o que você pode ceder, doar ou compartilhar.</p>
-    <textarea id="recursos" data-lista="1" placeholder="ferramentas&#10;pincéis"></textarea>
+    <label for="recursos">Recursos que você pode oferecer</label>
+    <p class="ajuda">Tempo, conhecimento, ferramentas, apoio, experiência — o que você pode ceder, doar ou compartilhar. Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
+    <textarea id="recursos"></textarea>
 
     <h3>Consentimentos</h3>
     <p class="muted">Cada consentimento é independente e pode ser alterado depois, no seu perfil.</p>
@@ -93,8 +93,8 @@
 <script src="/voz.js"></script>
 <script src="/extracao.js"></script>
 <script>
-ativarExtracao({ campoListaId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
-ativarExtracao({ campoListaId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
+const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
+const blocoRecursos = ativarBlocoItens({ campoId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
 
 // O botão de cadastro só habilita após o aceite do Termo de Uso.
 const chkTermo = document.getElementById('c-termo_uso');
@@ -117,8 +117,10 @@ document.getElementById('form-cadastro').addEventListener('submit', async (e) =>
         localizacao_texto: document.getElementById('localizacao_texto').value.trim() || undefined,
         latitude: lat === '' ? undefined : Number(lat),
         longitude: lng === '' ? undefined : Number(lng),
-        habilidades: campoParaLista(document.getElementById('habilidades').value),
-        recursos: campoParaLista(document.getElementById('recursos').value),
+        habilidades: blocoHabilidades.obter().itens,
+        habilidades_texto: blocoHabilidades.obter().texto,
+        recursos: blocoRecursos.obter().itens,
+        recursos_texto: blocoRecursos.obter().texto,
         consentimentos: {
           termo_uso: chkTermo.checked,
           localizacao: document.getElementById('c-localizacao').checked,
