@@ -29,6 +29,24 @@
     <p id="imagem-ok" class="ok"></p>
   </div>
 
+  <div id="area-editar" class="card" style="display:none">
+    <h2>Editar projeto</h2>
+    <p class="muted">Você é o dono deste projeto e pode alterar o título, a descrição, as habilidades e os recursos necessários.</p>
+    <p class="muted"><strong>As alterações valem para novos matches; quem já participa do projeto continua participando.</strong></p>
+    <form id="form-editar">
+      <label for="editar-titulo">Título *</label>
+      <input id="editar-titulo" type="text" required>
+      <label for="editar-descricao">Descrição *</label>
+      <textarea id="editar-descricao" required></textarea>
+      <label for="habilidades_necessarias">Habilidades necessárias (uma por linha ou separadas por vírgula)</label>
+      <textarea id="habilidades_necessarias" data-lista="1" placeholder="pintores, jardineiros, pedreiros"></textarea>
+      <label for="recursos_necessarios">Recursos necessários (um por linha ou separados por vírgula)</label>
+      <textarea id="recursos_necessarios" data-lista="1" placeholder="madeira, tintas, cimento"></textarea>
+      <button type="submit">Salvar alterações</button>
+    </form>
+    <p id="editar-ok" class="ok"></p>
+  </div>
+
   <div id="area-solicitacoes" class="card" style="display:none">
     <h2>Solicitações de participação</h2>
     <div id="solicitacoes"></div>
@@ -85,11 +103,18 @@
 <footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
+<script src="/extracao.js"></script>
 <script>
 const id = new URLSearchParams(window.location.search).get('id');
 let eu = null;
 let projeto = null;
 let souDono = false;
+let edicaoPreenchida = false;
+
+// Bloco "conte do seu jeito" + Organizar nas listas da edição, igual ao
+// novo projeto (só aparece para o dono, junto com o formulário).
+ativarExtracao({ campoListaId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
+ativarExtracao({ campoListaId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
 
 async function carregar() {
   if (!id) { mostrarErro('erro', 'Projeto não informado.'); return; }
@@ -147,6 +172,20 @@ async function carregar() {
 
     // Trocar/remover imagem (só o dono)
     if (souDono) document.getElementById('area-imagem').style.display = 'block';
+
+    // Editar título/descrição/habilidades/recursos (só o dono). Preenche
+    // uma vez só, para não apagar uma edição em andamento se a página
+    // recarregar os dados por outro motivo.
+    if (souDono) {
+      document.getElementById('area-editar').style.display = 'block';
+      if (!edicaoPreenchida) {
+        document.getElementById('editar-titulo').value = projeto.titulo || '';
+        document.getElementById('editar-descricao').value = projeto.descricao || '';
+        document.getElementById('habilidades_necessarias').value = (projeto.habilidades_necessarias || []).join('\n');
+        document.getElementById('recursos_necessarios').value = (projeto.recursos_necessarios || []).join('\n');
+        edicaoPreenchida = true;
+      }
+    }
 
     // Solicitações pendentes (visíveis para o dono)
     if (souDono && dados.solicitacoes_pendentes.length) {
@@ -262,6 +301,30 @@ async function removerImagem() {
     carregar();
   } catch (e) { mostrarErro('erro', e.message); }
 }
+
+document.getElementById('form-editar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const titulo = document.getElementById('editar-titulo').value.trim();
+  const descricao = document.getElementById('editar-descricao').value.trim();
+  if (!titulo || !descricao) {
+    mostrarErro('erro', 'Título e descrição são obrigatórios.');
+    return;
+  }
+  try {
+    await api('/projects/' + id, {
+      method: 'PUT',
+      body: JSON.stringify({
+        titulo,
+        descricao,
+        habilidades_necessarias: campoParaLista(document.getElementById('habilidades_necessarias').value),
+        recursos_necessarios: campoParaLista(document.getElementById('recursos_necessarios').value),
+      }),
+    });
+    document.getElementById('editar-ok').textContent =
+      'Alterações salvas. Elas valem para novos matches; quem já participa continua participando.';
+    carregar();
+  } catch (err) { mostrarErro('erro', err.message); }
+});
 
 async function solicitar() {
   try {

@@ -494,7 +494,10 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// PUT /api/projects/:id — só o dono edita (recalcula *_norm e reclassifica).
+// PUT /api/projects/:id — só o dono edita título, descrição, habilidades
+// e recursos necessários (recalcula *_norm e reclassifica CBO/categorias
+// como na criação). As alterações valem para novos matches; participações
+// existentes não são tocadas — quem já participa continua participando.
 // Aceita JSON ou multipart com "imagem" (troca a imagem, apagando a
 // anterior) e o campo imagem_remover=true (remove a imagem atual).
 router.put('/:id', autenticar, receberImagem, async (req, res) => {
@@ -509,14 +512,20 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
       return res.status(403).json({ erro: 'Somente o dono do projeto pode editá-lo.' });
     }
     const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, imagem_remover } = req.body || {};
+    // Mesma validação da criação: título e descrição não podem ficar vazios.
+    if ((titulo !== undefined && !String(titulo).trim()) ||
+        (descricao !== undefined && !String(descricao).trim())) {
+      if (req.file) apagarArquivoImagem(req.file.filename);
+      return res.status(400).json({ erro: 'Título e descrição são obrigatórios.' });
+    }
     const hab = habilidades_necessarias === undefined ? projeto.habilidades_necessarias : parseListaFormulario(habilidades_necessarias);
     const rec = recursos_necessarios === undefined ? projeto.recursos_necessarios : parseListaFormulario(recursos_necessarios);
     const removerImagem = imagem_remover === true || imagem_remover === 'true';
     const novaImagem = req.file ? '/uploads/' + req.file.filename : null;
     const imagemFinal = novaImagem || (removerImagem ? null : projeto.imagem_path || null);
     const valores = [
-      titulo !== undefined ? titulo : projeto.titulo,
-      descricao !== undefined ? descricao : projeto.descricao,
+      titulo !== undefined ? String(titulo).trim() : projeto.titulo,
+      descricao !== undefined ? String(descricao).trim() : projeto.descricao,
       localizacao_texto !== undefined ? localizacao_texto : projeto.localizacao_texto,
       latitude === undefined ? projeto.latitude : (latitude === null || latitude === '' ? null : Number(latitude)),
       longitude === undefined ? projeto.longitude : (longitude === null || longitude === '' ? null : Number(longitude)),

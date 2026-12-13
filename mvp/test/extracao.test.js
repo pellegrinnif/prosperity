@@ -23,6 +23,31 @@ assert.deepStrictEqual(separarItens('   '), []);
 // Deduplica pela forma normalizada.
 assert.deepStrictEqual(separarItens('pintor, Pintor, pintores'), ['pintor']);
 
+// Exemplo real (12 dez 2026): no fallback, nenhum item pode começar com
+// "sei"/"também sei" — o fragmento "sei instalar" da tela não se repete.
+// (Juntar "c#" à habilidade e completar "instalar" é trabalho do prompt
+// da IA; o fallback determinístico só separa e limpa prefixos.)
+const exemploReal = separarItens(
+  'sei programar nas linguagens python e c# e também sei instalar e configurar computadores'
+);
+assert.deepStrictEqual(exemploReal, [
+  'programar nas linguagens python',
+  'c#',
+  'instalar',
+  'configurar computadores',
+]);
+assert.ok(exemploReal.every((item) => !/^(e\s+)?tamb[ée]m\s+sei\b|^sei\b/i.test(item)));
+
+// Prefixos novos e combinações ("consigo", "e também sei", "eu consigo").
+assert.deepStrictEqual(
+  separarItens('consigo fazer bolo, e também sei bordado'),
+  ['fazer bolo', 'bordado']
+);
+assert.deepStrictEqual(
+  separarItens('eu consigo consertar bicicleta e também consigo pintar portão'),
+  ['consertar bicicleta', 'pintar portão']
+);
+
 // --- Extração de habilidades: CBO do mapa curado, sem inventar código ---
 const hab = extrairFallback('precisamos de pedreiros, pintores e alguém de bordado', 'habilidades');
 assert.strictEqual(hab.length, 3);

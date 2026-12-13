@@ -1,8 +1,14 @@
-// Voz e escuta da Plataforma Prosperidade — Web Speech API do navegador (custo zero).
-// Falar: speechSynthesis em pt-BR. Ouvir: SpeechRecognition/webkitSpeechRecognition em pt-BR
-// (requer Chrome/Edge e permissão de microfone; em outros navegadores o botão avisa e a digitação continua valendo).
+// Voz e escuta da Plataforma Prosperidade.
+// Falar (leitura): speechSynthesis em pt-BR.
+// Ditar: SpeechRecognition/webkitSpeechRecognition em pt-BR — na prática
+// só funciona no Chrome/Edge (no Brave ele falha com erro "network").
+// Quando o reconhecimento não existe ou falha assim, o botão vira
+// "🎙 Gravar": a pessoa grava a voz (MediaRecorder, qualquer navegador)
+// e o servidor transcreve (POST /api/transcrever). Se a transcrição
+// também falhar, avisa e a digitação continua valendo.
 
 let reconhecimentoAtivo = null;
+let gravacaoAtiva = null;
 
 function vozPtBR() {
   if (!('speechSynthesis' in window)) return null;
@@ -46,10 +52,51 @@ function rotuloBotaoFalar(campo) {
   return ehCampoDeLista(campo) ? '🎙 Falar item' : '🎙 Falar';
 }
 
+function rotuloBotaoGravar(campo) {
+  return ehCampoDeLista(campo) ? '🎙 Gravar item' : '🎙 Gravar';
+}
+
+function temReconhecimentoDeVoz() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+// Coloca o texto ditado/transcrito no campo, acrescentando ao que já
+// existe. Campo de lista: cada trecho vira um novo item (uma linha).
+function inserirTextoFalado(campo, texto) {
+  const limpo = String(texto || '').trim();
+  if (!limpo) return;
+  if (ehCampoDeLista(campo)) {
+    const itens = limpo.split(/[,;]+/).map((t) => t.trim()).filter(Boolean);
+    let valor = campo.value;
+    for (const item of itens) {
+      if (valor && !/\n$/.test(valor)) valor += '\n';
+      valor += item;
+    }
+    campo.value = valor;
+  } else {
+    const separador = campo.value && !/\s$/.test(campo.value) ? ' ' : '';
+    campo.value += separador + limpo;
+  }
+  campo.dispatchEvent(new Event('input', { bubbles: true }));
+  campo.focus();
+}
+
+// O ditado do navegador não funciona aqui: o botão passa a gravar a voz
+// para o servidor transcrever.
+function mudarParaModoGravacao(campo, botao) {
+  if (!botao) return;
+  botao.dataset.modo = 'gravacao';
+  botao.textContent = rotuloBotaoGravar(campo);
+  botao.classList.remove('ouvindo');
+  botao.title = 'Gravar a voz para transcrever (o ditado deste navegador não funciona aqui)';
+}
+
 function ouvirPara(campo, botao) {
+  if (botao && botao.dataset.modo === 'gravacao') { gravarPara(campo, botao); return; }
   const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Reconhecimento) {
-    alert('Este navegador não aceita ditado por voz. Você pode digitar normalmente.');
+    mudarParaModoGravacao(campo, botao);
+    alert('Este navegador não aceita o ditado direto. Use o botão "Gravar": você grava a voz e a gente transcreve para você. Digitar também continua valendo.');
     return;
   }
   if (reconhecimentoAtivo) { reconhecimentoAtivo.stop(); return; }
@@ -63,41 +110,117 @@ function ouvirPara(campo, botao) {
 
   const encerrar = () => {
     if (reconhecimentoAtivo === rec) reconhecimentoAtivo = null;
-    if (botao) { botao.textContent = rotuloBotaoFalar(campo); botao.classList.remove('ouvindo'); }
+    if (botao) {
+      botao.textContent = botao.dataset.modo === 'gravacao' ? rotuloBotaoGravar(campo) : rotuloBotaoFalar(campo);
+      botao.classList.remove('ouvindo');
+    }
   };
   rec.onresult = (evento) => {
     let texto = '';
     for (let i = evento.resultIndex; i < evento.results.length; i++) {
       if (evento.results[i].isFinal) texto += evento.results[i][0].transcript + ' ';
     }
-    texto = texto.trim();
-    if (texto) {
-      if (ehCampoDeLista(campo)) {
-        // Campo de lista: cada trecho ditado vira um novo item (uma linha).
-        // "pedreiro, pintor" ditado vira duas linhas, não "pedreiro, pintor"
-        // colado no item anterior.
-        const itens = texto.split(/[,;]+/).map((t) => t.trim()).filter(Boolean);
-        let valor = campo.value;
-        for (const item of itens) {
-          if (valor && !/\n$/.test(valor)) valor += '\n';
-          valor += item;
-        }
-        campo.value = valor;
-      } else {
-        const separador = campo.value && !/\s$/.test(campo.value) ? ' ' : '';
-        campo.value += separador + texto;
-      }
-      campo.dispatchEvent(new Event('input', { bubbles: true }));
-      campo.focus();
-    }
+    inserirTextoFalado(campo, texto);
   };
   rec.onerror = (evento) => {
-    if (evento.error === 'not-allowed') alert('Permissão de microfone negada. Libere o microfone no navegador para ditar por voz.');
-    else if (evento.error !== 'aborted') alert('Não consegui ouvir (' + evento.error + '). Tente de novo ou digite.');
+    if (evento.error === 'not-allowed') {
+      alert('Permissão de microfone negada. Libere o microfone no navegador para ditar por voz.');
+    } else if (evento.error === 'network' || evento.error === 'service-not-allowed') {
+      // Ditado do navegador indisponível neste navegador (ex.: Brave):
+      // oferece o modo gravação + transcrição no servidor.
+      mudarParaModoGravacao(campo, botao);
+      alert('O ditado direto não funciona neste navegador. Use o botão "Gravar" que apareceu: você grava a voz e a gente transcreve para você. Digitar também continua valendo.');
+      if (reconhecimentoAtivo === rec) reconhecimentoAtivo = null;
+      return; // o botão já ficou como "Gravar"; não volta para "Falar"
+    } else if (evento.error !== 'aborted') {
+      alert('Não consegui ouvir (' + evento.error + '). Tente de novo ou digite.');
+    }
     encerrar();
   };
   rec.onend = encerrar;
   try { rec.start(); } catch (e) { encerrar(); }
+}
+
+// Modo gravação: grava a voz com o MediaRecorder e pede a transcrição
+// ao servidor (POST /api/transcrever). O texto transcrito entra no campo
+// do mesmo jeito que o ditado. Limites iguais aos da mensagem de voz do
+// chat: até 3 minutos e 10 MB.
+const LIMITE_GRAVACAO_SEG = 180;
+
+function formatarTempoGravacao(segundos) {
+  const m = Math.floor(segundos / 60);
+  const s = String(segundos % 60).padStart(2, '0');
+  return m + ':' + s;
+}
+
+async function gravarPara(campo, botao) {
+  if (gravacaoAtiva) {
+    if (gravacaoAtiva.botao === botao && gravacaoAtiva.gravador.state === 'recording') {
+      gravacaoAtiva.gravador.stop();
+    }
+    return;
+  }
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    alert('Este navegador não permite gravar a voz. Você pode digitar o texto normalmente.');
+    return;
+  }
+  let fluxo;
+  try {
+    fluxo = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    alert('Permissão de microfone negada. Libere o microfone no navegador para gravar a sua voz.');
+    return;
+  }
+
+  const pedacos = [];
+  const gravador = new MediaRecorder(fluxo);
+  const inicio = Date.now();
+  gravacaoAtiva = { gravador, botao, campo };
+  if (botao) { botao.classList.add('ouvindo'); }
+
+  const temporizador = setInterval(() => {
+    const segundos = Math.floor((Date.now() - inicio) / 1000);
+    if (botao) botao.textContent = '⏹ Parar e transcrever (' + formatarTempoGravacao(segundos) + ')';
+    if (segundos >= LIMITE_GRAVACAO_SEG && gravador.state === 'recording') gravador.stop();
+  }, 500);
+  if (botao) botao.textContent = '⏹ Parar e transcrever (0:00)';
+
+  gravador.ondataavailable = (ev) => { if (ev.data && ev.data.size) pedacos.push(ev.data); };
+  gravador.onstop = async () => {
+    clearInterval(temporizador);
+    fluxo.getTracks().forEach((t) => t.stop());
+    gravacaoAtiva = null;
+    if (botao) botao.classList.remove('ouvindo');
+    const tipoMime = (gravador.mimeType || 'audio/webm').split(';')[0];
+    const audio = new Blob(pedacos, { type: tipoMime });
+    const restaurarBotao = () => {
+      if (botao) { botao.disabled = false; botao.textContent = rotuloBotaoGravar(campo); }
+    };
+    if (!audio.size) {
+      restaurarBotao();
+      alert('Não gravei nenhum som. Tente de novo ou digite o texto.');
+      return;
+    }
+    if (audio.size > 10 * 1024 * 1024) {
+      restaurarBotao();
+      alert('A gravação ficou muito grande para transcrever (limite de 10 MB e 3 minutos). Grave um trecho mais curto ou digite o texto.');
+      return;
+    }
+    if (botao) { botao.disabled = true; botao.textContent = 'Transcrevendo…'; }
+    try {
+      const dados = new FormData();
+      const extensao = tipoMime === 'audio/mp4' ? 'm4a' : (tipoMime === 'audio/ogg' ? 'ogg' : 'webm');
+      dados.append('audio', audio, 'voz.' + extensao);
+      const { texto } = await api('/transcrever', { method: 'POST', body: dados });
+      inserirTextoFalado(campo, texto);
+    } catch (e) {
+      alert(e.message + ' Você pode tentar gravar de novo ou digitar o texto.');
+    } finally {
+      restaurarBotao();
+    }
+  };
+  gravador.start();
 }
 
 // Botão "Ouvir" para textos já exibidos na tela (usa data-falar; delegação de clique).
@@ -119,10 +242,17 @@ function ativarVozNosCampos() {
     const botao = document.createElement('button');
     botao.type = 'button';
     botao.className = 'secundario voz-btn';
-    botao.textContent = rotuloBotaoFalar(campo);
-    botao.title = ehCampoDeLista(campo)
-      ? 'Ditar um item da lista por voz (cada ditado vira uma nova linha)'
-      : 'Ditar o texto por voz';
+    if (temReconhecimentoDeVoz()) {
+      botao.textContent = rotuloBotaoFalar(campo);
+      botao.title = ehCampoDeLista(campo)
+        ? 'Ditar um item da lista por voz (cada ditado vira uma nova linha)'
+        : 'Ditar o texto por voz';
+    } else {
+      // Sem ditado do navegador (ex.: Firefox): já nasce no modo gravação.
+      botao.dataset.modo = 'gravacao';
+      botao.textContent = rotuloBotaoGravar(campo);
+      botao.title = 'Gravar a voz para transcrever';
+    }
     botao.addEventListener('click', () => ouvirPara(campo, botao));
     campo.insertAdjacentElement('afterend', botao);
   });

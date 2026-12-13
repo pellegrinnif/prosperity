@@ -12,6 +12,7 @@ const projectsRoutes = require('./routes/projects');
 const lgpdRoutes = require('./routes/lgpd');
 const reportsRoutes = require('./routes/reports');
 const extrairRoutes = require('./routes/extrair');
+const transcreverRoutes = require('./routes/transcrever');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -28,6 +29,7 @@ app.use('/api/projects', projectsRoutes);
 app.use('/api/lgpd', lgpdRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/extrair', extrairRoutes);
+app.use('/api/transcrever', transcreverRoutes);
 
 // Imagens dos projetos (upload local; ver routes/projects.js).
 const pastaUploads = path.join(__dirname, '..', 'uploads');

@@ -1,7 +1,9 @@
 # MVP — Plataforma Prosperidade
 
-Reconstrução do MVP da Plataforma Prosperidade: conecta pessoas, habilidades e projetos na mesma região (raio de até 1 km), com match graduado (código CBO, categorias de recursos e palavra-chave), imagem do projeto, extração de itens de texto livre/fala, chat com texto, foto e mensagem de voz, conquistas, denúncias e o básico da LGPD — tudo em português. A IA é opcional (chave gratuita); sem ela, tudo funciona pelo caminho determinístico.
+Reconstrução do MVP da Plataforma Prosperidade: conecta pessoas, habilidades e projetos na mesma região (raio de até 1 km), com match graduado (código CBO, categorias de recursos e palavra-chave), imagem do projeto, extração de itens de texto livre/fala, chat com texto, foto e mensagem de voz, transcrição de voz gravada (quando o ditado do navegador não funciona), edição do projeto pelo dono, conquistas, denúncias e o básico da LGPD — tudo em português. A IA é opcional (chave gratuita); sem ela, tudo funciona pelo caminho determinístico.
 
+> **Incremento de 12 dez 2026 (noite):** modelo de IA atualizável (`GEMINI_MODEL`, padrão `gemini-flash-lite-latest`, com reservas no 404 e diagnóstico no log do servidor — o modelo antigo `gemini-1.5-flash` não existe para chaves novas e a falha era silenciosa), prompt de extração melhor (itens limpos e autossuficientes) e fallback sem fragmentos como "sei instalar", **transcrição de áudio no servidor** (`POST /api/transcrever`) como alternativa ao ditado do navegador, e **edição do projeto pelo dono** na página do projeto. Verificado com `npm test` (inclui `test/transcrever.test.js`, com a IA mockada: 503/400/429/502, sucesso e descida de modelos no 404) e smoke test em PostgreSQL 16 (14 verificações: editar como dono, 403 como não dono, recomendados refletindo a edição, participante aprovada mantida, transcrever sem chave → 503). O caminho com IA de verdade (chave real) é testado no Dell.
+>
 > **Verificado em 12 dez 2026:** instalação do zero (schema + seed + migration-cbo + migration-extracao-match, esta última rodada duas vezes para provar a idempotência) em PostgreSQL 16 e smoke test com **49 verificações** passando: cadastro com campo único, extração sem chave de IA (autenticada e anônima), recomendados com match graduado e motivo, criar projeto com imagem (upload real, troca e remoção), foto e voz no chat com privacidade (não participante recebe 403, sem login 401), rejeições de tipo/tamanho/duração, exportação LGPD com os dados novos e exclusão de conta apagando os arquivos de mídia do disco. O que **não** foi verificado: o caminho com IA real (não havia chave na VM de teste) e a interface de chips/gravação de voz num navegador real — testar no Chrome do Dell. Na máquina do Fernando (Ubuntu 20.04, PostgreSQL 14+) basta repetir o passo a passo abaixo — o SQL usa apenas recursos presentes do PostgreSQL 14 em diante.
 
 ## Usuários de exemplo (seed)
@@ -79,7 +81,7 @@ PORT=3000
 
 SMTP é opcional: sem ele, os e-mails de notificação são apenas registrados no log do servidor e o fluxo continua normalmente.
 
-`GEMINI_API_KEY` é opcional: sem ela, a classificação CBO usa só o mapa curado, a extração de texto livre usa o separador determinístico e as categorias de recursos vêm do dicionário de palavras-chave; com ela (chave gratuita do Google AI Studio), a IA sugere códigos para as habilidades sem correspondência no mapa, extrai os itens do texto livre e classifica os recursos que o dicionário não reconheceu. Sem chave ou com falha na chamada, nada quebra. Veja "Classificação CBO das habilidades" e "Extração de texto livre e match graduado" abaixo.
+`GEMINI_API_KEY` é opcional: sem ela, a classificação CBO usa só o mapa curado, a extração de texto livre usa o separador determinístico, as categorias de recursos vêm do dicionário de palavras-chave e a transcrição de voz gravada fica indisponível (o ditado do Chrome e a digitação continuam); com ela (chave gratuita do Google AI Studio), a IA sugere códigos para as habilidades sem correspondência no mapa, extrai os itens do texto livre, classifica os recursos que o dicionário não reconheceu e transcreve o áudio gravado. Sem chave ou com falha na chamada, nada quebra — e a falha aparece no log do servidor (status HTTP e modelo, nunca a chave). `GEMINI_MODEL` também é opcional: sem definir, o servidor usa `gemini-flash-lite-latest` (o Flash-Lite atual, de maior cota gratuita) e, se o modelo não existir para a chave (HTTP 404), tenta `gemini-3.1-flash-lite` e depois `gemini-2.5-flash-lite`. Veja "Classificação CBO das habilidades", "Extração de texto livre" e "Transcrição de voz gravada" abaixo.
 
 ### 5. Instalar as dependências e rodar
 
@@ -138,6 +140,16 @@ curl -s -X POST http://localhost:3000/api/projects \
   -F 'titulo=mutirão com foto' -F 'descricao=Projeto com imagem' \
   -F 'habilidades_necessarias=["pintores"]' -F 'recursos_necessarios=["tintas"]' \
   -F 'imagem=@foto.jpg;type=image/jpeg'
+
+# Editar o projeto (só o dono; vale para novos matches, quem já participa continua)
+curl -s -X PUT http://localhost:3000/api/projects/123 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"titulo":"revitalizar a cidade — mutirão","descricao":"Nova descrição","habilidades_necessarias":["cozinheiros"],"recursos_necessarios":["panelas","ingredientes"]}'
+
+# Transcrever um áudio gravado (multipart, campo "audio"; webm/ogg/mp4/m4a/wav/mp3 até 10 MB)
+# Sem GEMINI_API_KEY responde 503; o áudio é processado em memória e nunca salvo em disco.
+curl -s -X POST http://localhost:3000/api/transcrever \
+  -H "Authorization: Bearer $TOKEN" -F 'audio=@voz.webm;type=audio/webm'
 
 # Trocar a imagem (só o dono) / remover a imagem
 curl -s -X PUT http://localhost:3000/api/projects/123 \
@@ -226,7 +238,7 @@ mvp/
     mailer.js    # nodemailer (ou log, sem SMTP)
     utils/normalize.js  # normalização para o match
     utils/cbo.js        # mapa curado de CBO + gancho de IA + sincronização (usuário e projeto)
-    utils/ia.js         # chamada compartilhada ao Gemini (opcional, nunca quebra o fluxo)
+    utils/ia.js         # chamada compartilhada ao Gemini (modelo via GEMINI_MODEL, reservas no 404, log de falha; nunca quebra o fluxo)
     utils/extracao.js   # extração de itens de texto livre (IA ou fallback determinístico)
     utils/recursos.js   # taxonomia de categorias de recursos + dicionário pt-BR
     utils/match.js      # pontuação graduada do match (CBO, categoria, palavra-chave)
@@ -235,6 +247,7 @@ mvp/
       users.js      # perfil + consentimentos + classificações CBO (GET/PUT /me/cbo)
       projects.js   # projetos (+imagem), match graduado, participação, conquistas, chat com mídia privada, denúncias do projeto
       extrair.js    # POST /api/extrair (texto livre -> itens propostos)
+      transcrever.js # POST /api/transcrever (áudio gravado -> texto; em memória, nunca salvo)
       lgpd.js       # exportação (CBO, categorias, metadados de mídia) + exclusão (apaga classificações, categorias e arquivos de mídia)
       reports.js    # denúncias
   public/
@@ -248,6 +261,7 @@ mvp/
     extracao.test.js  # extração fallback + dicionário de categorias
     match.test.js     # pontuação graduada do match
     voz-headless.js   # voz nos campos de lista, sem navegador (node test/voz-headless.js)
+    transcrever.test.js # transcrição e modelos de IA com fetch mockado (503/400/429/502/404)
 ```
 
 ## Como funciona o match (graduado, 12 dez 2026)
@@ -280,9 +294,21 @@ Cadastro e perfil têm **um único campo de lista** no lugar das duas caixas de 
 
 Nas telas de cadastro, perfil e novo projeto, além de digitar item a item (um por linha, com o botão "🎙 Falar item"), a pessoa pode **escrever ou ditar um texto livre** — "eu sei pintar parede e fazer alvenaria, também cozinho" — e tocar em **✨ Organizar**. O servidor (`POST /api/extrair`) propõe os itens como **chips editáveis/removíveis** (com o código CBO ou a categoria embaixo de cada um), e nada é salvo antes de a pessoa confirmar e colocar na lista.
 
-- **Com `GEMINI_API_KEY`:** a IA faz a extração estruturada; códigos CBO só são aceitos no formato `9999-99`, como sugestão não confirmada, e o mapa curado tem preferência sobre o código vindo da IA.
-- **Sem chave ou com falha:** fallback determinístico separa por vírgulas, ponto e vírgula, quebras de linha e " e " entre itens, remove prefixos comuns da fala ("eu sei", "precisamos de", "tenho"...), deduplica, classifica CBO pelo mapa e categoria pelo dicionário. Nunca inventa código.
+- **Com `GEMINI_API_KEY`:** a IA faz a extração estruturada, com prompt que pede itens limpos e autossuficientes — sem prefixos da fala ("sei", "também sei", "eu consigo"), tecnologias ligadas à habilidade ("programação em Python", "programação em C#", nunca "c#" solto) e verbos completos com complemento ("instalação e configuração de computadores", nunca "sei instalar"). Códigos CBO só são aceitos no formato `9999-99`, como sugestão não confirmada, e o mapa curado tem preferência sobre o código vindo da IA.
+- **Sem chave ou com falha:** fallback determinístico separa por vírgulas, ponto e vírgula, quebras de linha e " e " entre itens, remove prefixos comuns da fala ("eu sei", "também sei", "consigo", "precisamos de", "tenho"... — inclusive combinados, como "e também sei"), deduplica, classifica CBO pelo mapa e categoria pelo dicionário. Nunca inventa código.
 - **Autenticação:** com token válido a IA pode ser usada; **sem token** (tela de cadastro, antes de a conta existir) só o fallback determinístico responde, para proteger a cota da IA.
+
+## Edição do projeto pelo dono (12 dez 2026)
+
+Na página do projeto, o dono vê o formulário **Editar projeto** (título, descrição, habilidades necessárias e recursos necessários, com o mesmo bloco "conte do seu jeito" + Organizar da criação) e continua podendo trocar/remover a imagem. A API é o `PUT /api/projects/:id` de sempre — só o dono (403 para os outros), mesmas validações da criação (título e descrição obrigatórios), recalculando `*_norm`, classificações CBO e categorias de recursos. **As alterações valem para novos matches; quem já participa do projeto continua participando** — as participações existentes não são tocadas, e a nota aparece na tela.
+
+## Transcrição de voz gravada (12 dez 2026)
+
+O ditado do navegador só funciona no Chrome/Edge — no Brave, por exemplo, ele falha com erro "network", e no Firefox nem existe. Para não depender de navegador, quando o reconhecimento não existe ou falha assim, o botão **🎙 Falar** vira **🎙 Gravar** (nos campos de lista, **🎙 Gravar item**): a pessoa grava a voz com o `MediaRecorder`, com contador de tempo e botão **⏹ Parar e transcrever**, e o servidor transcreve com a IA gratuita (`POST /api/transcrever`, timeout de 30s). O texto transcrito entra no campo do mesmo jeito que o ditado (acrescentando; em campo de lista, um item por linha). O caminho do Chrome continua como está quando funciona.
+
+- **Limites:** áudio até 10 MB (gravação até 3 minutos, como a mensagem de voz do chat), formatos webm/ogg/mp4/m4a/wav/mp3. Limite simples por IP em memória para proteger a cota gratuita: 10 transcrições/hora anônimo (a tela de cadastro usa antes de a conta existir), 60/hora autenticado — acima disso, 429 com mensagem clara.
+- **Sem `GEMINI_API_KEY`:** a rota responde 503 ("transcrição indisponível no momento; tente o ditado do Chrome ou digite") e a tela avisa sem travar nada. Falha da IA: 502 claro, e a digitação continua valendo.
+- **Privacidade:** o áudio é processado **em memória e descartado — nunca é salvo em disco** pela plataforma. Mas ele é enviado ao Google para transcrever, e **no plano gratuito o Google pode usar o conteúdo enviado para melhorar os modelos dele** (o mesmo vale para o texto da extração e da classificação CBO). Para o piloto com usuários mapeados e cientes, isso entra na Política de Privacidade e na conversa de apresentação; dado sensível não deve ser ditado nem escrito para a IA.
 
 ## Imagem do projeto (12 dez 2026)
 
@@ -299,9 +325,9 @@ Decisão do Fernando: **imagem e mensagem de voz gravada entram no piloto; víde
 
 ## Voz e escuta (incremento de acessibilidade, 10 dez 2026)
 
-`public/voz.js` usa a Web Speech API do próprio navegador (custo zero, sem servidor de transcrição):
+`public/voz.js` usa a Web Speech API do próprio navegador (custo zero), com a transcrição no servidor como alternativa quando o ditado do navegador não funciona (ver "Transcrição de voz gravada" acima):
 
-- **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, conquista, chat e denúncia. O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Em navegador sem suporte, avisa e a digitação continua valendo.
+- **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, edição do projeto, conquista, chat e denúncia. O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Se o reconhecimento não existir ou falhar (erro "network"/"service-not-allowed", como no Brave), o botão vira **🎙 Gravar** e a voz gravada é transcrita pelo servidor; se isso também falhar, avisa e a digitação continua valendo.
 - **🎙 Falar item:** nos campos de lista — "O que você sabe e gosta de fazer" e recursos (cadastro e perfil) e habilidades/recursos necessários (novo projeto) — cada ditado acrescenta um **novo item numa nova linha**, em vez de colar o texto no meio do item anterior. Se o usuário ditar "pedreiro, pintor", viram duas linhas. Implementado em `public/voz.js` (campos marcados com `data-lista="1"`); teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
 - **🔊 Ouvir:** botão na descrição do projeto e nas conquistas lê o texto em voz (pt-BR).
 
@@ -341,7 +367,7 @@ Como funciona (`src/utils/cbo.js`, tabela `classificacoes_cbo` — ver `db/migra
 
 ## O que está fora do MVP (não implementado, de propósito)
 
-Login social, recomendação por IA, multilinguagem, **vídeo no chat** (foto e voz entraram em 12 dez 2026; vídeo é a próxima etapa), transcrição das mensagens de voz, criptografia ponta a ponta, avaliações de comportamento (a tabela existe, sem rotas), dashboards/indicadores, validação por SMS, gerenciamento da execução do projeto e fusão/desmembramento de projetos. Também fora, por enquanto: a lista completa de ocupações da CBO (ver "Classificação CBO das habilidades").
+Login social, recomendação por IA, multilinguagem, **vídeo no chat** (foto e voz entraram em 12 dez 2026; vídeo é a próxima etapa), transcrição das mensagens de voz do chat (a transcrição que existe é a do ditado gravado nos campos, ver acima), leitura em voz gerada no servidor (o "Ouvir" ainda depende das vozes do navegador), criptografia ponta a ponta, avaliações de comportamento (a tabela existe, sem rotas), dashboards/indicadores, validação por SMS, gerenciamento da execução do projeto e fusão/desmembramento de projetos. Também fora, por enquanto: a lista completa de ocupações da CBO (ver "Classificação CBO das habilidades").
 
 ## O que falta para a implantação em nuvem
 

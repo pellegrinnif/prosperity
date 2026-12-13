@@ -26,14 +26,18 @@ const MAX_TEXTO_ITEM = 120;
 
 // Prefixos comuns da fala/escrita livre, removidos do começo de cada item
 // no fallback (comparação sobre o texto sem acentos e em minúsculas).
+// Os mais longos vêm primeiro; a remoção se repete, então combinações
+// como "e também sei instalar" perdem os dois prefixos ("instalar").
 const PREFIXOS = [
-  'eu sei fazer', 'eu sei', 'sei fazer', 'sei', 'eu faco', 'faco',
+  'e tambem sei', 'eu tambem sei', 'tambem sei', 'eu sei fazer', 'eu sei',
+  'sei fazer', 'sei', 'eu tambem consigo', 'tambem consigo', 'eu consigo',
+  'consigo', 'eu faco', 'faco',
   'eu trabalho com', 'trabalho com', 'eu trabalho de', 'trabalho de',
   'eu sou', 'sou', 'eu tenho', 'tenho', 'temos', 'eu posso oferecer',
   'posso oferecer', 'eu posso', 'posso', 'eu ofereco', 'ofereco',
   'precisamos de', 'preciso de', 'precisamos', 'preciso',
   'o projeto precisa de', 'a gente precisa de', 'gente precisa de',
-  'queremos', 'quero', 'tambem', 'e tambem', 'alem disso',
+  'queremos', 'quero', 'e tambem', 'tambem', 'alem disso',
 ];
 
 function semAcentosMinusculas(texto) {
@@ -43,18 +47,21 @@ function semAcentosMinusculas(texto) {
     .toLowerCase();
 }
 
-// Remove um prefixo comum do começo do item, se houver (uma vez só).
+// Remove os prefixos comuns do começo do item, repetindo até não haver
+// mais nenhum (no máximo algumas vezes, por segurança): "e também sei
+// instalar" vira "instalar", nunca "sei instalar".
 function removerPrefixo(item) {
-  const base = semAcentosMinusculas(item).trim();
-  for (const prefixo of PREFIXOS) {
+  let atual = item.trim();
+  for (let vez = 0; vez < 4 && atual; vez++) {
+    const base = semAcentosMinusculas(atual).trim();
+    const prefixo = PREFIXOS.find((p) => base === p || base.startsWith(p + ' '));
+    if (!prefixo) break;
     if (base === prefixo) return '';
-    if (base.startsWith(prefixo + ' ')) {
-      // Corta o prefixo do texto original (mesmo comprimento, pois a
-      // remoção de acentos não muda o tamanho das letras restantes).
-      return item.trim().slice(prefixo.length).trim().replace(/^[,;:\-–—]\s*/, '');
-    }
+    // Corta o prefixo do texto original (mesmo comprimento, pois a
+    // remoção de acentos não muda o tamanho das letras restantes).
+    atual = atual.slice(prefixo.length).trim().replace(/^[,;:\-–—]\s*/, '');
   }
-  return item.trim();
+  return atual;
 }
 
 // Separa o texto livre em itens candidatos (fallback determinístico).
@@ -124,18 +131,29 @@ async function extrairViaIA(texto, tipo) {
   const prompt = tipo === 'recursos'
     ? [
         'Você organiza recursos de projetos comunitários a partir de texto livre ou ditado por voz, em português.',
-        'Extraia cada recurso mencionado como um item curto (ex.: "tintas", "caminhonete", "salão da igreja").',
+        'Extraia cada recurso mencionado como um item curto, limpo e autossuficiente (ex.: "tintas", "caminhonete", "salão da igreja"), um item por recurso.',
+        'Regras para o texto de cada item:',
+        '- Sem prefixos da fala como "tenho", "temos", "precisamos de", "também temos", "eu posso oferecer".',
+        '- O item precisa fazer sentido sozinho: mantenha o complemento que identifica o recurso ("salão da igreja", não só "salão", se o texto disser de onde é).',
+        '- Preserve quantidades mencionadas ("duas caminhonetes", "10 litros de tinta").',
+        'Exemplo: "temos tintas e madeira e também um salão da igreja para as reuniões" → itens: "tintas", "madeira", "salão da igreja para reuniões".',
         'Classifique cada item em UMA destas categorias fixas: ' + CATEGORIAS.join(', ') + '.',
         'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"texto":"tintas","categoria":"materiais"}].',
-        'Não invente recursos que não foram mencionados. Se o texto não mencionar nenhum recurso, responda [].',
+        'Preserve o sentido do texto e não invente recursos que não foram mencionados. Se o texto não mencionar nenhum recurso, responda [].',
         'Texto: ' + JSON.stringify(String(texto)),
       ].join('\n')
     : [
         'Você organiza habilidades de pessoas a partir de texto livre ou ditado por voz, em português.',
-        'Extraia cada habilidade mencionada como um item curto (ex.: "pintor", "fazer alvenaria", "cozinhar").',
+        'Extraia cada habilidade mencionada como um item curto, limpo e autossuficiente, um item por habilidade.',
+        'Regras para o texto de cada item:',
+        '- Sem prefixos da fala como "sei", "também sei", "eu sei", "eu consigo", "consigo", "eu faço", "trabalho com".',
+        '- Tecnologias, ferramentas e áreas ficam ligadas à habilidade: "programação em Python" e "programação em C#", nunca "Python" ou "c#" soltos.',
+        '- Verbos completos, com o complemento: "instalar e configurar computadores" pode ser um item só ou dois itens completos ("instalação de computadores", "configuração de computadores"), nunca um fragmento como "sei instalar" ou "instalar" sozinho.',
+        '- O item precisa fazer sentido sozinho, fora da frase original.',
+        'Exemplo: "sei programar nas linguagens python e c# e também sei instalar e configurar computadores" → itens: "programação em Python", "programação em C#", "instalação e configuração de computadores".',
         'Para cada item, se corresponder a uma ocupação da Classificação Brasileira de Ocupações (CBO 2002), informe cbo_codigo (formato 9999-99) e cbo_titulo; se não tiver certeza, use null nos dois — nunca invente um código.',
         'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"texto":"pedreiro","cbo_codigo":"7152-10","cbo_titulo":"Pedreiro"}].',
-        'Não invente habilidades que não foram mencionadas. Se o texto não mencionar nenhuma habilidade, responda [].',
+        'Preserve o sentido do texto e não invente habilidades que não foram mencionadas. Se o texto não mencionar nenhuma habilidade, responda [].',
         'Texto: ' + JSON.stringify(String(texto)),
       ].join('\n');
   const parsed = await chamarGeminiArrayJSON(prompt);
