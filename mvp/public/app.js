@@ -76,8 +76,11 @@ function montarCabecalho() {
     nav.innerHTML =
       '<a href="/index.html">Início</a>' +
       '<a href="/projetos.html">Projetos</a>' +
-      '<a href="/novo-projeto.html">Criar projeto</a>' +
-      '<a href="/perfil.html">Meu perfil</a>' +
+      // Rótulo curto só no celular (CSS troca): com os cinco itens
+      // numa linha só, "Criar projeto"/"Meu perfil" não cabiam e o
+      // Sair caía sozinho na linha de baixo (13 dez 2026).
+      '<a href="/novo-projeto.html"><span class="rotulo-longo">Criar projeto</span><span class="rotulo-curto">Criar</span></a>' +
+      '<a href="/perfil.html"><span class="rotulo-longo">Meu perfil</span><span class="rotulo-curto">Perfil</span></a>' +
       '<button type="button" onclick="sair()">Sair</button>';
   } else {
     nav.innerHTML =

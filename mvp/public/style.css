@@ -116,6 +116,9 @@ header nav a:focus-visible, header nav button:focus-visible {
   background: rgba(255, 255, 255, 0.16);
   text-decoration: underline;
 }
+/* Rótulo curto da navegação: só aparece no celular (ver media query),
+   para os cinco itens caberem numa linha só. */
+header nav .rotulo-curto { display: none; }
 
 main {
   max-width: 900px;
@@ -283,13 +286,42 @@ button:disabled:hover, .btn:disabled:hover { background: #d8ddd8; }
 footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1.5rem 1rem 2rem; }
 
 @media (max-width: 600px) {
-  /* No celular: logo numa linha, navegação inteira na linha de baixo,
-     alinhada à esquerda com espaçamento consistente — o Sair quebra
-     junto com as demais opções, sem ficar deslocado. */
+  /* No celular: logo numa linha e a navegação inteira numa linha só
+     embaixo, distribuída pela largura toda — o Sair alinhado com as
+     demais opções, nunca órfão na linha de baixo (13 dez 2026).
+     Para caber: rótulos curtos (Criar/Perfil), fonte e padding
+     horizontal menores, sem quebrar linha. Conta conservadora para
+     360px de tela (336px úteis com o padding do cabeçalho): os cinco
+     rótulos curtos somam 29 caracteres; a 0,9rem (14,4px), mesmo a
+     0,52em por caractere são ~217px de texto + 5 × 12,8px de padding
+     + 4 × 2,4px de gap ≈ 291px — sobra folga, que o space-between
+     distribui entre os itens. Altura tocável de 44px mantida. */
+  header { padding: 0.7rem 0.75rem; }
   header .wrap { flex-direction: column; align-items: flex-start; gap: 0.35rem; }
-  header nav { margin-left: 0; width: 100%; justify-content: flex-start; }
-  header nav a, header nav button { padding: 0.5rem 0.65rem; }
+  header nav {
+    margin-left: 0;
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0.15rem;
+  }
+  header nav a, header nav button {
+    /* Crescem para repartir a folga: alvo tocável mais largo que o
+       texto (o Sair, curto, não fica com alvo estreito). */
+    flex: 1 1 auto;
+    padding: 0.5rem 0.4rem;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    justify-content: center;
+  }
+  header nav .rotulo-longo { display: none; }
+  header nav .rotulo-curto { display: inline; }
   main { padding: 0.75rem; }
+}
+@media (max-width: 340px) {
+  /* Telas muito estreitas: fonte e padding um pouco menores ainda,
+     mantendo a linha única e a altura tocável de 44px. */
+  header nav a, header nav button { padding: 0.5rem 0.28rem; font-size: 0.82rem; }
 }
 
 /* Imagem do projeto (lista, recomendados e página do projeto) */
