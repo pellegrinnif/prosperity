@@ -23,13 +23,13 @@ function fakeBotao() {
   };
 }
 
-function fakeCampo(id, tag, valor, lista, blocoItens) {
+function fakeCampo(id, tag, valor, lista, blocoItens, semVoz) {
   return {
     id,
     tagName: tag,
     type: tag === 'TEXTAREA' ? undefined : 'text',
     value: valor,
-    dataset: blocoItens ? { blocoItens: '1' } : (lista ? { lista: '1' } : {}),
+    dataset: semVoz ? { semVoz: '1' } : (blocoItens ? { blocoItens: '1' } : (lista ? { lista: '1' } : {})),
     disabled: false,
     readOnly: false,
     botoes: [],
@@ -46,6 +46,8 @@ const campos = [
   fakeCampo('descricao', 'TEXTAREA', 'Olá', false),
   fakeCampo('habilidades_necessarias', 'TEXTAREA', '', false, true),
   fakeCampo('titulo', 'INPUT', '', false),
+  // Caixa de mensagem do chat: sem ditado (só mensagem de voz).
+  fakeCampo('nova-mensagem', 'TEXTAREA', '', false, false, true),
 ];
 
 const ouvintes = {};
@@ -93,6 +95,10 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voz.js'), 
 for (const campo of campos) {
   if (campo.dataset.blocoItens === '1') {
     assert.strictEqual(campo.botoes.length, 0, `campo ${campo.id} do bloco único não deve ganhar botão automático`);
+    continue;
+  }
+  if (campo.dataset.semVoz === '1') {
+    assert.strictEqual(campo.botoes.length, 0, `campo ${campo.id} (chat) não deve ganhar botão de ditado`);
     continue;
   }
   assert.strictEqual(campo.botoes.length, 1, `campo ${campo.id} deve ter 1 botão de voz`);

@@ -39,6 +39,12 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
   const estado = {
     endereco_texto: null, bairro: null, cidade: null, uf: null,
     latitude: null, longitude: null, escolhido: false,
+    // definido: já veio endereço salvo (definir) ou a pessoa mexeu no
+    // campo. Nesse caso a localização AUTOMÁTICA nunca sobrescreve o
+    // que está na tela (bug de 15 dez 2026: o projeto salvo na Região
+    // da Represa reabria com o endereço da casa, porque a geolocalização
+    // concedida respondia DEPOIS do definir() e movia pino e texto).
+    definido: false,
   };
 
   container.classList.add('campo-endereco');
@@ -150,7 +156,7 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
       const { resultado } = await api(
         '/endereco/reverso?lat=' + estado.latitude + '&lng=' + estado.longitude);
       if (minha !== sequenciaReverso || !resultado) return;
-      aplicarResultado(resultado, false);
+      aplicarResultado(resultado, false, true);
     } catch (e) {
       // Sem endereço reverso, o ponto continua válido: a pessoa pode
       // digitar o endereço livre por cima.
@@ -164,13 +170,18 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     container.dispatchEvent(new CustomEvent('pp-alterado', { bubbles: true }));
   }
 
-  function aplicarResultado(r, moverMapa) {
+  // preservarCoordenadas: no reverso (pino movido), as coordenadas são
+  // as do ponto que a pessoa marcou — o resultado só traz o texto do
+  // endereço mais próximo, sem deslocar o pino para o centroide dele.
+  function aplicarResultado(r, moverMapa, preservarCoordenadas) {
     estado.endereco_texto = r.endereco || null;
     estado.bairro = r.bairro || null;
     estado.cidade = r.cidade || null;
     estado.uf = r.uf || null;
-    estado.latitude = r.latitude;
-    estado.longitude = r.longitude;
+    if (!preservarCoordenadas) {
+      estado.latitude = r.latitude;
+      estado.longitude = r.longitude;
+    }
     estado.escolhido = true;
     input.value = r.endereco || r.rotulo || '';
     fecharLista();
@@ -254,6 +265,7 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
   }
 
   input.addEventListener('input', () => {
+    estado.definido = true; // a pessoa mexeu: nada automático sobrescreve
     // Editou à mão depois de escolher: cidade/UF estruturados podem não
     // corresponder mais ao texto — limpa para não mentir no panorama.
     // O pino fica onde está até escolher de novo ou mover no mapa.
@@ -289,26 +301,33 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
   input.addEventListener('blur', () => setTimeout(fecharLista, 150));
 
   // ---- Minha localização (só com permissão; negar não bloqueia) ----
-  function usarMinhaLocalizacao() {
+  // automatica=true só na abertura da tela: se já houver endereço salvo
+  // ou qualquer interação, ela desiste em silêncio — inclusive quando a
+  // resposta da geolocalização chega depois do definir() (15 dez 2026).
+  function usarMinhaLocalizacao(automatica) {
+    if (automatica && (estado.definido || estado.latitude !== null)) return;
     if (!navigator.geolocation) {
-      dizer('Este navegador não oferece localização. Digite o endereço ou toque no mapa.');
+      if (!automatica) dizer('Este navegador não oferece localização. Digite o endereço ou toque no mapa.');
       return;
     }
-    dizer('Procurando sua localização…');
+    if (!automatica) dizer('Procurando sua localização…');
     navigator.geolocation.getCurrentPosition(
-      (pos) => posicionarPino(pos.coords.latitude, pos.coords.longitude, true),
-      () => dizer('Não consegui obter sua localização. Digite o endereço ou toque no mapa — sem problema.'),
+      (pos) => {
+        if (automatica && (estado.definido || estado.latitude !== null)) return;
+        posicionarPino(pos.coords.latitude, pos.coords.longitude, true);
+      },
+      () => { if (!automatica) dizer('Não consegui obter sua localização. Digite o endereço ou toque no mapa — sem problema.'); },
       { timeout: 10000, maximumAge: 60000 }
     );
   }
-  btnLocalizar.addEventListener('click', usarMinhaLocalizacao);
+  btnLocalizar.addEventListener('click', () => usarMinhaLocalizacao(false));
 
   garantirMapa();
   // Se a permissão de localização já foi concedida antes, começa pela
   // pessoa; senão, mapa do Brasil e o botão acima pede a permissão.
   if (navigator.permissions && navigator.permissions.query) {
     navigator.permissions.query({ name: 'geolocation' })
-      .then((p) => { if (p.state === 'granted' && estado.latitude === null) usarMinhaLocalizacao(); })
+      .then((p) => { if (p.state === 'granted') usarMinhaLocalizacao(true); })
       .catch(() => {});
   }
 
@@ -316,6 +335,7 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     // Ao reabrir perfil/edição com o que já está salvo.
     definir(dados) {
       const d = dados || {};
+      estado.definido = true;
       estado.endereco_texto = d.endereco_texto || null;
       estado.bairro = d.bairro || null;
       estado.cidade = d.cidade || null;
@@ -335,7 +355,10 @@ function ativarCampoEndereco({ containerId, rotulo, ajuda }) {
     obter() {
       const digitado = input.value.trim();
       return {
-        localizacao_texto: resumo() || digitado || null,
+        // Resumo público nunca é o endereço exato escolhido da lista/
+        // reverso; texto livre digitado à mão continua valendo como
+        // resumo (comportamento anterior, sem escolha estruturada).
+        localizacao_texto: resumo() || (estado.escolhido ? null : digitado) || null,
         endereco_texto: estado.endereco_texto || digitado || null,
         bairro: estado.bairro,
         cidade: estado.cidade,

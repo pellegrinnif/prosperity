@@ -9,6 +9,7 @@ const db = require('../db');
 const { autenticar } = require('../auth');
 const { registrarAuditoria } = require('../audit');
 const { enviarEmail } = require('../mailer');
+const { criarNotificacao } = require('../utils/notificacoes');
 const { normalizarLista, parseLista, textoOriginal } = require('../utils/normalize');
 const { sincronizarClassificacoesProjeto } = require('../utils/cbo');
 const { sincronizarCategorias } = require('../utils/recursos');
@@ -664,6 +665,13 @@ router.post('/:id/participate', autenticar, async (req, res) => {
     );
     const solicitante = await db.query('SELECT nome, email FROM usuarios WHERE id = $1', [req.usuarioId]);
     const dono = await db.query('SELECT nome, email FROM usuarios WHERE id = $1', [projeto.dono_id]);
+    await criarNotificacao(db, {
+      usuarioId: projeto.dono_id,
+      tipo: 'pedido_participacao',
+      projetoId: projeto.id,
+      titulo: 'Novo pedido de participação',
+      mensagem: `${solicitante.rows[0].nome} pediu para participar do projeto "${projeto.titulo}". Abra o projeto para aprovar ou recusar.`,
+    });
     if (dono.rows.length) {
       await enviarEmail({
         para: dono.rows[0].email,
@@ -690,12 +698,24 @@ async function decidirParticipacao(req, res, novoStatus) {
       [req.params.participationId, req.params.id]
     );
     if (p.rows.length === 0) return res.status(404).json({ erro: 'Solicitação não encontrada.' });
+    if (p.rows[0].status !== 'pendente') {
+      return res.status(409).json({ erro: 'Esta solicitação já foi decidida.' });
+    }
     const r = await db.query(
       `UPDATE participacoes SET status = $1, data_aprovacao = now(), aprovado_por_id = $2
        WHERE id = $3 RETURNING *`,
       [novoStatus, req.usuarioId, req.params.participationId]
     );
     const solicitante = await db.query('SELECT nome, email FROM usuarios WHERE id = $1', [p.rows[0].usuario_id]);
+    await criarNotificacao(db, {
+      usuarioId: p.rows[0].usuario_id,
+      tipo: novoStatus === 'aprovado' ? 'participacao_aprovada' : 'participacao_recusada',
+      projetoId: projeto.id,
+      titulo: novoStatus === 'aprovado' ? 'Participação aprovada 🎉' : 'Participação recusada',
+      mensagem: novoStatus === 'aprovado'
+        ? `Você agora faz parte do projeto "${projeto.titulo}". Abra o projeto para conversar com a turma.`
+        : `Sua solicitação de participação no projeto "${projeto.titulo}" foi recusada pelo dono do projeto.`,
+    });
     if (solicitante.rows.length) {
       const verbo = novoStatus === 'aprovado' ? 'aprovada' : 'recusada';
       await enviarEmail({
@@ -704,7 +724,10 @@ async function decidirParticipacao(req, res, novoStatus) {
         texto: `Olá, ${solicitante.rows[0].nome}!\n\nSua solicitação de participação no projeto "${projeto.titulo}" foi ${verbo} pelo dono do projeto.\n`,
       });
     }
-    return res.json({ participacao: r.rows[0] });
+    // Nome junto para a tela mostrar "<nome> agora faz parte do projeto".
+    return res.json({
+      participacao: { ...r.rows[0], nome: solicitante.rows[0] ? solicitante.rows[0].nome : null },
+    });
   } catch (err) {
     console.error('[projects decide]', err.message);
     return res.status(500).json({ erro: 'Erro ao decidir sobre a solicitação.' });

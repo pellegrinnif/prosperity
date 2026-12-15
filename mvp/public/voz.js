@@ -438,6 +438,9 @@ function ativarVozNosCampos() {
     // A caixa do bloco único tem o próprio botão de voz, à direita
     // (criado pelo extracao.js); não anexar outro aqui.
     if (campo.dataset.blocoItens === '1') return;
+    // Campo que optou por não ter ditado (ex.: caixa do chat, que tem
+    // só o botão de mensagem de voz — decisão do Fernando, 15 dez 2026).
+    if (campo.dataset.semVoz === '1') return;
     if (['telefone', 'email', 'senha'].includes(campo.id)) return;
     campo.dataset.voz = 'ok';
     const botao = document.createElement('button');

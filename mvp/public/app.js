@@ -81,7 +81,9 @@ function montarCabecalho() {
       // Sair caía sozinho na linha de baixo (13 dez 2026).
       '<a href="/novo-projeto.html"><span class="rotulo-longo">Criar projeto</span><span class="rotulo-curto">Criar</span></a>' +
       '<a href="/perfil.html"><span class="rotulo-longo">Meu perfil</span><span class="rotulo-curto">Perfil</span></a>' +
+      '<a href="/notificacoes.html" id="nav-avisos" aria-label="Avisos">🔔<span id="avisos-contador" class="avisos-contador" style="display:none"></span></a>' +
       '<button type="button" onclick="sair()">Sair</button>';
+    atualizarContadorAvisos();
   } else {
     nav.innerHTML =
       '<a href="/index.html">Início</a>' +
@@ -89,6 +91,22 @@ function montarCabecalho() {
       '<a href="/login.html">Entrar</a>' +
       '<a href="/cadastro.html">Cadastrar</a>';
   }
+}
+
+// Contador de avisos não lidos no cabeçalho (15 dez 2026). Falha em
+// silêncio: aviso nunca pode quebrar a navegação.
+async function atualizarContadorAvisos() {
+  const selo = document.getElementById('avisos-contador');
+  if (!selo || !estaLogado()) return;
+  try {
+    const { nao_lidas } = await api('/notificacoes/nao-lidas');
+    if (nao_lidas > 0) {
+      selo.textContent = nao_lidas > 99 ? '99+' : String(nao_lidas);
+      selo.style.display = 'inline-block';
+    } else {
+      selo.style.display = 'none';
+    }
+  } catch (e) { /* sem contador, sem problema */ }
 }
 
 function mostrarErro(id, mensagem) {

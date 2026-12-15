@@ -65,6 +65,7 @@
 
   <div id="area-solicitacoes" class="card" style="display:none">
     <h2>Solicitações de participação</h2>
+    <p id="solicitacoes-ok" class="ok" aria-live="polite"></p>
     <div id="solicitacoes"></div>
   </div>
 
@@ -105,14 +106,14 @@
     <div id="chat" class="chat"></div>
     <form id="form-chat">
       <label for="nova-mensagem">Mensagem</label>
-      <input id="nova-mensagem" type="text" placeholder="Escreva sua mensagem…">
-      <div class="chat-acoes">
-        <button type="submit">Enviar</button>
+      <textarea id="nova-mensagem" rows="2" data-sem-voz="1" placeholder="Escreva sua mensagem…"></textarea>
+      <div class="chat-acoes" id="chat-acoes">
+        <button type="button" class="secundario" id="btn-gravar">🎙 Gravar voz</button>
         <button type="button" class="secundario" id="btn-foto">📷 Enviar foto</button>
         <input id="arquivo-foto" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">
-        <button type="button" class="secundario" id="btn-gravar">🎙 Gravar voz</button>
+        <button type="submit" class="chat-enviar">Enviar</button>
       </div>
-      <p class="muted">Você pode escrever, ditar o texto, enviar uma foto ou gravar uma mensagem de voz (até 3 minutos). Só quem participa do projeto vê a conversa.</p>
+      <p class="muted">Escreva sua mensagem, envie uma foto ou grave uma mensagem de voz (até 3 minutos). Só quem participa do projeto vê a conversa.</p>
       <div id="anexo-pendente" class="anexo-pendente" style="display:none"></div>
       <p id="gravando" class="erro" style="display:none" aria-live="polite"></p>
     </form>
@@ -282,16 +283,23 @@ async function carregar() {
       }
     }
 
-    // Solicitações pendentes (visíveis para o dono)
-    if (souDono && dados.solicitacoes_pendentes.length) {
-      document.getElementById('area-solicitacoes').style.display = 'block';
-      document.getElementById('solicitacoes').innerHTML = '<ul class="lista">' +
-        dados.solicitacoes_pendentes.map((s) =>
-          '<li><strong>' + escapeHtml(s.nome) + '</strong>' +
-          '<p class="muted">Habilidades: ' + escapeHtml((s.habilidades || []).join(', ') || '—') +
-          ' · Recursos: ' + escapeHtml((s.recursos || []).join(', ') || '—') + '</p>' +
-          '<button type="button" onclick="decidir(' + s.id + ', \'approve\')">Aprovar</button> ' +
-          '<button type="button" class="secundario" onclick="decidir(' + s.id + ', \'reject\')">Recusar</button></li>').join('') + '</ul>';
+    // Solicitações pendentes (visíveis para o dono). A área continua
+    // visível após decidir a última, para a mensagem de retorno
+    // ("<nome> agora faz parte do projeto") não sumir no recarregar.
+    if (souDono) {
+      const temMensagem = !!document.getElementById('solicitacoes-ok').textContent;
+      document.getElementById('area-solicitacoes').style.display =
+        (dados.solicitacoes_pendentes.length || temMensagem) ? 'block' : 'none';
+      document.getElementById('solicitacoes').innerHTML = dados.solicitacoes_pendentes.length
+        ? '<ul class="lista">' + dados.solicitacoes_pendentes.map((s) =>
+            '<li data-solicitacao="' + s.id + '"><strong>' + escapeHtml(s.nome) + '</strong>' +
+            '<p class="muted">Habilidades: ' + escapeHtml((s.habilidades || []).join(', ') || '—') +
+            ' · Recursos: ' + escapeHtml((s.recursos || []).join(', ') || '—') + '</p>' +
+            '<span class="solicitacao-acoes">' +
+            '<button type="button" onclick="decidir(' + s.id + ', \'approve\', this)">Aprovar</button> ' +
+            '<button type="button" class="secundario" onclick="decidir(' + s.id + ', \'reject\', this)">Recusar</button>' +
+            '</span></li>').join('') + '</ul>'
+        : '<p class="muted">Nenhuma solicitação pendente.</p>';
     }
 
     // Chat (só dono e participantes aprovados), na aba Conversa. Quem
@@ -448,11 +456,31 @@ async function solicitar() {
   } catch (e) { mostrarErro('erro', e.message); }
 }
 
-async function decidir(participacaoId, acao) {
+async function decidir(participacaoId, acao, botao) {
+  // Retorno visual imediato (15 dez 2026): desabilita os botões daquela
+  // solicitação na hora e, ao confirmar, mostra a mensagem e recarrega
+  // (a lista de participantes passa a refletir a decisão).
+  const item = botao ? botao.closest('li') : null;
+  const botoes = item ? item.querySelectorAll('button') : [];
+  botoes.forEach((b) => { b.disabled = true; });
   try {
-    await api('/projects/' + id + '/participations/' + participacaoId + '/' + acao, { method: 'POST', body: '{}' });
-    carregar();
-  } catch (e) { mostrarErro('erro', e.message); }
+    const { participacao } = await api(
+      '/projects/' + id + '/participations/' + participacaoId + '/' + acao,
+      { method: 'POST', body: '{}' });
+    const nome = (participacao && participacao.nome) || 'A pessoa';
+    document.getElementById('solicitacoes-ok').textContent = acao === 'approve'
+      ? '✅ ' + nome + ' agora faz parte do projeto.'
+      : 'Solicitação de ' + nome + ' recusada.';
+    if (item) {
+      const acoes = item.querySelector('.solicitacao-acoes');
+      if (acoes) acoes.innerHTML = '<span class="muted">' +
+        (acao === 'approve' ? 'Aprovado.' : 'Recusado.') + '</span>';
+    }
+    await carregar();
+  } catch (e) {
+    botoes.forEach((b) => { b.disabled = false; });
+    mostrarErro('erro', e.message);
+  }
 }
 
 async function encerrar() {
@@ -523,6 +551,7 @@ async function enviarAnexo() {
   try {
     await api('/projects/' + id + '/messages', { method: 'POST', body: dados });
     campo.value = '';
+    ajustarAlturaMensagem();
     cancelarAnexo();
     carregarChat();
   } catch (err) { mostrarErro('erro', err.message); }
@@ -588,7 +617,7 @@ function pararTemporizador() {
 document.getElementById('btn-gravar').addEventListener('click', async () => {
   if (gravador && gravador.state === 'recording') { gravador.stop(); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-    alert('Este navegador não permite gravar mensagem de voz. Você pode escrever ou ditar o texto normalmente.');
+    alert('Este navegador não permite gravar mensagem de voz. Você pode escrever a mensagem normalmente.');
     return;
   }
   let fluxo;
@@ -633,6 +662,25 @@ document.getElementById('btn-gravar').addEventListener('click', async () => {
   }, 500);
 });
 
+// Caixa de mensagem multilinha com crescimento automático (15 dez
+// 2026: a linha única escondia textos longos no celular).
+const campoMensagem = document.getElementById('nova-mensagem');
+function ajustarAlturaMensagem() {
+  campoMensagem.style.height = 'auto';
+  campoMensagem.style.height = Math.min(campoMensagem.scrollHeight, 160) + 'px';
+}
+campoMensagem.addEventListener('input', ajustarAlturaMensagem);
+campoMensagem.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    document.getElementById('form-chat').requestSubmit();
+  }
+});
+
+// Um botão só de voz no chat (decisão do Fernando, 15 dez 2026):
+// "🎙 Gravar voz" envia mensagem de áudio; a caixa de mensagem não
+// tem ditado (data-sem-voz="1" no textarea, respeitado pelo voz.js).
+
 document.getElementById('form-chat').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (anexoPendente) { enviarAnexo(); return; }
@@ -641,6 +689,7 @@ document.getElementById('form-chat').addEventListener('submit', async (e) => {
   try {
     await api('/projects/' + id + '/messages', { method: 'POST', body: JSON.stringify({ conteudo: campo.value.trim() }) });
     campo.value = '';
+    ajustarAlturaMensagem();
     carregarChat();
   } catch (err) { mostrarErro('erro', err.message); }
 });

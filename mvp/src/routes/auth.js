@@ -11,6 +11,9 @@ const {
   sanitizarEndereco, salvarEndereco, localizacaoCurta,
   latitudeValida, longitudeValida,
 } = require('../utils/endereco');
+const {
+  clientIdGoogle, googleHabilitado, verificarCredencialGoogle,
+} = require('../utils/google');
 
 const router = express.Router();
 
@@ -34,7 +37,8 @@ function gerarToken(usuarioId) {
 // `habilidades` (sem duplicar) e devolve `competencias` vazia, para não
 // quebrar clientes antigos.
 function usuarioPublico(row) {
-  const { senha_hash, ...resto } = row;
+  const { senha_hash, google_sub, ...resto } = row;
+  resto.temSenha = Boolean(senha_hash);
   resto.habilidades = juntarListas(resto.habilidades, resto.competencias);
   resto.competencias = [];
   return resto;
@@ -180,6 +184,14 @@ router.post('/login', async (req, res) => {
     if (!usuario || !usuario.ativo) {
       return res.status(401).json({ erro: 'E-mail ou senha inválidos.' });
     }
+    // Conta criada só com Google não tem senha própria: a tela deve
+    // orientar para o botão do Google em vez de dizer "senha inválida".
+    if (!usuario.senha_hash) {
+      return res.status(401).json({
+        erro: 'Esta conta foi criada com o Google. Toque em "Entrar com o Google" para acessar.',
+        usarGoogle: true,
+      });
+    }
     const ok = await bcrypt.compare(String(senha), usuario.senha_hash);
     if (!ok) {
       return res.status(401).json({ erro: 'E-mail ou senha inválidos.' });
@@ -192,6 +204,95 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     console.error('[auth/login]', err.message);
     return res.status(500).json({ erro: 'Erro ao entrar. Tente novamente.' });
+  }
+});
+
+// GET /api/auth/google/config — diz à tela se o login Google está
+// habilitado e qual é o client_id público (não é segredo: vai no botão).
+router.get('/google/config', (req, res) => {
+  return res.json({ habilitado: googleHabilitado(), clientId: clientIdGoogle() || null });
+});
+
+// POST /api/auth/google — recebe a credencial do Google Identity
+// Services, confirma no Google e entra (ou cria/vincula a conta).
+// - Conta existente (por google_sub ou por e-mail verificado): entra e,
+//   se ainda não tinha google_sub, vincula.
+// - Conta nova: exige consentimentos.termo_uso === true (mesma regra do
+//   cadastro por e-mail) e grava os demais consentimentos enviados.
+router.post('/google', async (req, res) => {
+  const { credencial, consentimentos } = req.body || {};
+  const ip = req.ip || null;
+  try {
+    const google = await verificarCredencialGoogle(credencial);
+
+    let usuario = null;
+    try {
+      const porSub = await db.query('SELECT * FROM usuarios WHERE google_sub = $1', [google.sub]);
+      usuario = porSub.rows[0] || null;
+    } catch (err) {
+      // Coluna google_sub ainda não existe (migração não aplicada).
+      if (err.code !== '42703') throw err;
+      return res.status(503).json({
+        erro: 'O login com Google ainda precisa da migração do banco (db/migration-google-login.sql). Rode-a no Dell e tente de novo.',
+      });
+    }
+
+    if (!usuario) {
+      const porEmail = await db.query('SELECT * FROM usuarios WHERE email = $1', [google.email]);
+      usuario = porEmail.rows[0] || null;
+      if (usuario) {
+        // E-mail verificado pelo Google + aud conferido: vincula a conta.
+        await db.query('UPDATE usuarios SET google_sub = $1 WHERE id = $2', [google.sub, usuario.id]);
+        usuario.google_sub = google.sub;
+      }
+    }
+
+    if (!usuario) {
+      if (!consentimentos || consentimentos.termo_uso !== true) {
+        return res.status(400).json({
+          erro: 'Para criar a conta com o Google, é necessário aceitar o Termo de Uso primeiro (marque a caixa na tela de cadastro).',
+          exigeTermo: true,
+        });
+      }
+      const criado = await db.query(
+        `INSERT INTO usuarios (nome, email, senha_hash, google_sub)
+         VALUES ($1, $2, NULL, $3)
+         RETURNING *`,
+        [google.nome, google.email, google.sub]
+      );
+      usuario = criado.rows[0];
+      for (const tipo of TIPOS_CONSENTIMENTO) {
+        await db.query(
+          `INSERT INTO consentimentos_lgpd (usuario_id, tipo_consentimento, aceito, ip_registro, versao_politica)
+           VALUES ($1,$2,$3,$4,'1.0')
+           ON CONFLICT (usuario_id, tipo_consentimento) DO NOTHING`,
+          [usuario.id, tipo, consentimentos[tipo] === true, ip]
+        );
+      }
+      await registrarAuditoria({
+        tabela: 'usuarios', registroId: usuario.id, acao: 'cadastro_google',
+        usuarioId: usuario.id, ip, detalhes: 'Conta criada com login Google.',
+      });
+      return res.status(201).json({ token: gerarToken(usuario.id), usuario: usuarioPublico(usuario), novaConta: true });
+    }
+
+    if (!usuario.ativo) {
+      return res.status(401).json({ erro: 'E-mail ou senha inválidos.' });
+    }
+    await registrarAuditoria({
+      tabela: 'usuarios', registroId: usuario.id, acao: 'login_google',
+      usuarioId: usuario.id, ip, detalhes: 'Login realizado com Google.',
+    });
+    return res.json({ token: gerarToken(usuario.id), usuario: usuarioPublico(usuario) });
+  } catch (err) {
+    if (err.codigo === 'google_desabilitado') {
+      return res.status(503).json({ erro: 'Login com Google não configurado no servidor ainda (defina GOOGLE_CLIENT_ID no .env).' });
+    }
+    if (err.codigo === 'credencial_invalida') {
+      return res.status(401).json({ erro: err.message });
+    }
+    console.error('[auth/google]', err.message);
+    return res.status(500).json({ erro: 'Erro ao entrar com o Google. Tente novamente.' });
   }
 });
 

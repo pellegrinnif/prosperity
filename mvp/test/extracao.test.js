@@ -2,7 +2,7 @@
 // de categorias de recursos pelo dicionário (sem banco, sem rede).
 // Rode com: node test/extracao.test.js
 const assert = require('node:assert');
-const { separarItens, extrairFallback } = require('../src/utils/extracao');
+const { separarItens, extrairFallback, limparRotulo } = require('../src/utils/extracao');
 const { classificarCategoria } = require('../src/utils/recursos');
 const { textoOriginal } = require('../src/utils/normalize');
 
@@ -79,19 +79,28 @@ const casoReal = extrairFallback(
     'infraestrutura de som em montagem de backstage para som.',
   'habilidades'
 );
+// 15 dez 2026: rótulos limpos e duplicidades fundidas por CBO
+// (cantores+canto, atores+atuação como ator viram um item cada).
 assert.deepStrictEqual(
   casoReal.map((i) => [i.texto, i.cbo_codigo]),
   [
-    ['cantores', '2627-05'],
-    ['atores', '2625-05'],
-    ['dançarinos', '3761-10'],
     ['canto', '2627-05'],
-    ['atuação como ator', '2625-05'],
+    ['ator', '2625-05'],
+    ['dançarinos', '3761-10'],
     ['execução musical', '2627-10'],
-    ['realização de serviços gerais', '5143-25'],
+    ['serviços gerais', '5143-25'],
     ['montadores de palco', '3742-05'],
-    ['infraestrutura de som em montagem de backstage para som', '3741-05'],
+    ['infraestrutura de som', '3741-05'],
   ]
+);
+assert.strictEqual(
+  limparRotulo('realização de serviços gerais Além das habilidades já informadas'),
+  'serviços gerais'
+);
+assert.strictEqual(limparRotulo('vamos precisar também de montadores de palco'), 'montadores de palco');
+assert.strictEqual(
+  limparRotulo('infraestrutura de som em montagem de backstage para som'),
+  'infraestrutura de som'
 );
 assert.ok(casoReal.every((i) => i.origem === 'mapa' && i.cbo_titulo));
 

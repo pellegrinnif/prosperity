@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
   nome VARCHAR(150) NOT NULL,
   email VARCHAR(255) NOT NULL UNIQUE,
   telefone VARCHAR(30),
-  senha_hash VARCHAR(255) NOT NULL,
+  -- NULL para contas criadas só com login Google (15 dez 2026).
+  senha_hash VARCHAR(255),
+  google_sub VARCHAR(255),
   localizacao_texto VARCHAR(255),
   latitude DECIMAL(10,7),
   longitude DECIMAL(10,7),
@@ -116,7 +118,22 @@ CREATE TABLE IF NOT EXISTS logs_auditoria (
   detalhes TEXT
 );
 
+-- Notificações in-app (15 dez 2026; ver db/migration-notificacoes.sql).
+CREATE TABLE IF NOT EXISTS notificacoes (
+  id SERIAL PRIMARY KEY,
+  usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  tipo VARCHAR(40) NOT NULL,
+  projeto_id INT REFERENCES projetos(id) ON DELETE CASCADE,
+  titulo VARCHAR(200) NOT NULL,
+  mensagem TEXT NOT NULL,
+  lida BOOLEAN NOT NULL DEFAULT FALSE,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_notificacoes_usuario
+  ON notificacoes(usuario_id, lida, criado_em DESC);
 CREATE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_google_sub ON usuarios(google_sub) WHERE google_sub IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_projetos_dono ON projetos(dono_id);
 CREATE INDEX IF NOT EXISTS idx_projetos_status ON projetos(status);
 CREATE INDEX IF NOT EXISTS idx_participacoes_projeto_usuario ON participacoes(projeto_id, usuario_id);

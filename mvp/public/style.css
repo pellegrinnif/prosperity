@@ -393,8 +393,18 @@ button.bloco-itens-voz {
 .extracao-aviso { margin: 0.5rem 0 0; }
 
 /* Mídia no chat do projeto */
-.chat-acoes { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-.chat-acoes button { margin-top: 0.5rem; padding: 0.7rem 1.1rem; }
+/* Caixa multilinha que cresce com o texto (até o limite do JS). */
+#nova-mensagem { min-height: 56px; resize: none; overflow-y: auto; line-height: 1.45; }
+/* Grade limpa de ações (15 dez 2026): 2 colunas, alvos tocáveis de
+   48px, Enviar em destaque ocupando a linha inteira embaixo. */
+.chat-acoes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.chat-acoes button { margin: 0; padding: 0.7rem 0.6rem; min-height: 48px; width: 100%; }
+.chat-acoes .chat-enviar { grid-column: 1 / -1; font-weight: 700; }
 .chat-imagem {
   display: block;
   max-width: 320px;
@@ -607,3 +617,20 @@ button.bloco-itens-voz {
 @media (max-width: 600px) { .endereco-mapa { height: 240px; } }
 .endereco-acoes { margin-top: 0.4rem; }
 .endereco-acoes button { margin-top: 0.25rem; }
+
+/* Avisos in-app (15 dez 2026): selo no sino do cabeçalho e lista. */
+#nav-avisos { position: relative; }
+.avisos-contador {
+  background: var(--ambar-botao, #b45309);
+  color: #fff;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.14rem 0.38rem;
+  margin-left: 0.15rem;
+  vertical-align: super;
+}
+.aviso { border-left: 4px solid var(--borda); }
+.aviso-nao-lido { border-left-color: var(--verde-escuro); background: var(--verde-claro); }
+.aviso a { font-weight: 700; }

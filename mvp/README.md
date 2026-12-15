@@ -53,6 +53,8 @@ psql -d prosperidade -f db/migration-cbo.sql   # classificações CBO (pode roda
 psql -d prosperidade -f db/migration-extracao-match.sql   # imagem, campo único, extração/match e mídia no chat (idempotente)
 psql -d prosperidade -f db/migration-texto-original.sql   # texto original do bloco único de habilidades/recursos (idempotente)
 psql -d prosperidade -f db/migration-endereco.sql   # endereço estruturado do autocomplete com mapa (idempotente)
+psql -d prosperidade -f db/migration-google-login.sql   # login com Google (idempotente)
+psql -d prosperidade -f db/migration-notificacoes.sql   # avisos in-app (idempotente)
 ```
 
 **Atualizando uma instalação que já existe** (ex.: o Dell, depois de um `git pull`): rode só a migração nova e reinicie o servidor — ela funde competências em habilidades, classifica os projetos e recursos já cadastrados e cria as colunas de mídia do chat, sem apagar nada:
@@ -61,6 +63,8 @@ psql -d prosperidade -f db/migration-endereco.sql   # endereço estruturado do a
 cd ~/Projetos/prosperity && git pull
 cd mvp
 psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-endereco.sql
+psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-google-login.sql
+psql -h localhost -U prosperidade -d prosperidade_mvp -f db/migration-notificacoes.sql
 # pare o servidor com Ctrl+C e suba de novo:
 npm run dev
 ```
@@ -344,7 +348,7 @@ Decisão do Fernando: **imagem e mensagem de voz gravada entram no piloto; víde
 
 `public/voz.js` usa a Web Speech API do próprio navegador (custo zero), com a transcrição no servidor como alternativa quando o ditado do navegador não funciona (ver "Transcrição de voz gravada" acima):
 
-- **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, edição do projeto, conquista, chat e denúncia. O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Onde o ditado não funciona, o botão já nasce **🎙 Gravar** (detecção antecipada do Brave e registro local de falha — ver "Transcrição de voz gravada" acima) e a voz gravada é transcrita pelo servidor; se isso também falhar, avisa e a digitação continua valendo. O `public/voz.js` é a fonte única de verdade para "pode ditar?" e "pode ouvir?", usada por todas as telas, inclusive a caixa do bloco único.
+- **🎙 Falar:** botão ao lado dos campos de texto nas telas de cadastro, perfil, novo projeto, edição do projeto, conquista e denúncia. (A caixa de mensagem do chat não tem ditado: lá o único botão de voz é o **🎙 Gravar voz**, que envia mensagem de áudio — decisão do Fernando em 15 dez 2026, para não confundir os dois.) O ditado entra no campo; exige Chrome/Edge e permissão de microfone. Onde o ditado não funciona, o botão já nasce **🎙 Gravar** (detecção antecipada do Brave e registro local de falha — ver "Transcrição de voz gravada" acima) e a voz gravada é transcrita pelo servidor; se isso também falhar, avisa e a digitação continua valendo. O `public/voz.js` é a fonte única de verdade para "pode ditar?" e "pode ouvir?", usada por todas as telas, inclusive a caixa do bloco único.
 - **🎙 Falar na caixa do bloco único:** em habilidades/recursos (cadastro, perfil, novo projeto e edição), o botão fica **à direita da caixa** e o ditado entra como texto livre, juntado com espaço — quem separa em itens é o ✨ Organizar. Nos demais campos de lista que existirem (`data-lista="1"`), cada ditado continua virando um **novo item numa nova linha**. Implementado em `public/voz.js` + `public/extracao.js`; teste headless em `test/voz-headless.js` (rode com `node test/voz-headless.js`).
 - **🔊 Ouvir:** botão na descrição do projeto, nas conquistas e o **"Ouvir os itens"** do bloco único leem o texto em voz (pt-BR). Se o navegador não tiver voz em português, for o Brave ou já tiver falhado na leitura neste navegador (registro no `localStorage`), o botão nasce **desabilitado** com o rótulo "Ouvir indisponível neste navegador" e a explicação de que funciona no Google Chrome — nada de clicar e nada acontecer (13 dez 2026).
 
@@ -534,9 +538,65 @@ localização/latitude/longitude digitados à mão.
   Nominatim ou provedor pago é só apontar `NOMINATIM_URL`. Tiles do OSM
   têm política parecida para uso intenso.
 
+## Login com Google (15 dez 2026)
+
+Botão "Entrar com o Google" nas telas de login e cadastro (Google
+Identity Services), **opcional**: sem `GOOGLE_CLIENT_ID` no `.env`, o
+botão não aparece e o acesso segue por e-mail e senha. Com ele, o
+servidor confirma a credencial em `oauth2.googleapis.com/tokeninfo`
+(aud, e-mail verificado, expiração) e: conta existente pelo mesmo
+e-mail verificado entra e fica vinculada (`usuarios.google_sub`);
+conta nova pelo Google exige o aceite do Termo de Uso e nasce sem
+senha própria. Migração em `db/migration-google-login.sql` (idempotente);
+configuração passo a passo e roteiro de teste em `docs/google-login.md`.
+Facebook/Instagram/X seguem fora (exigem cadastro/revisão de cada
+provedor).
+
+## Correções dos testes sistêmicos (15 dez 2026, aguardando push/validação no Dell)
+
+A partir dos testes de ponta a ponta do Fernando (novo usuário, match,
+pedido, aprovação, conversa nos dois papéis), junto com o login Google
+no mesmo push (falta o token dele):
+
+- **Endereço salvo não é mais sobrescrito:** a geolocalização automática
+  (permissão já concedida) respondia depois de a tela carregar o endereço
+  salvo e trocava pino e textbox pelo endereço da casa. Agora ela desiste
+  se já houver endereço definido/interação; o reverso só roda quando o
+  pino é movido/clicado ou no botão "Usar minha localização", e preserva
+  as coordenadas marcadas. Regressão em `test/endereco-headless.js`.
+- **Aprovação/recusa com retorno visual:** botões desabilitam na hora,
+  mensagem "<nome> agora faz parte do projeto" (ou recusa), lista de
+  participantes recarregada; decidir de novo devolve 409.
+- **Chat:** caixa de mensagem multilinha que cresce até 160px (Enter
+  envia, Shift+Enter quebra linha) e ações em grade 2 colunas com alvos
+  de 48px e Enviar em destaque. Um botão só de voz no chat (decisão
+  dele em 15 dez 2026): **🎙 Gravar voz** envia mensagem de áudio; o
+  ditado (Falar) saiu da caixa de mensagem (`data-sem-voz="1"`,
+  respeitado pelo `voz.js`) e continua nos demais campos.
+- **Organizar/CBO:** prompt pede rótulo curto (nome da ocupação, sem
+  frases) e sem repetir a mesma ocupação; limpeza determinística +
+  fusão por mesmo CBO/texto normalizado nos dois caminhos (IA e
+  fallback), mantendo o rótulo mais limpo. Itens antigos já salvos só
+  mudam ao reorganizar e salvar de novo.
+- **Avisos in-app:** sino com contador no cabeçalho e página
+  `notificacoes.html`; pedido de participação avisa o dono,
+  aprovação/recusa avisa quem pediu. Tabela `notificacoes`
+  (`db/migration-notificacoes.sql`, idempotente); sem a migração, nada
+  quebra e nenhum aviso é gravado. Só o destinatário vê os seus;
+  entram na exportação LGPD. Sem e-mail/push nesta etapa.
+- **"Esqueci minha senha" (só análise, nada implementado):** já existe
+  `src/mailer.js` (nodemailer/SMTP opcional; sem SMTP, e-mail vira log —
+  é o que acontece hoje nos avisos de participação). Não há rota de
+  redefinição nem código de verificação. Caminho de custo zero
+  recomendado para o piloto: token de redefinição com validade curta
+  enviado pelo SMTP de uma conta gratuita do projeto (ex.: Gmail com
+  senha de app) — exige decisão dele sobre a conta/remetente; enquanto
+  isso, no piloto com usuários convidados, a recuperação pode ser
+  manual pelo responsável. Conta só-Google não tem senha para redefinir.
+
 ## O que está fora do MVP (não implementado, de propósito)
 
-Login social, recomendação por IA, multilinguagem, **vídeo no chat** (foto e voz entraram em 12 dez 2026; vídeo é a próxima etapa), transcrição das mensagens de voz do chat (a transcrição que existe é a do ditado gravado nos campos, ver acima), leitura em voz gerada no servidor (o "Ouvir" ainda depende das vozes do navegador), criptografia ponta a ponta, avaliações de comportamento (a tabela existe, sem rotas), dashboards/indicadores, validação por SMS, gerenciamento da execução do projeto e fusão/desmembramento de projetos. Também fora, por enquanto: a lista completa de ocupações da CBO (ver "Classificação CBO das habilidades").
+Login social (exceto Google, acima), recomendação por IA, multilinguagem, **vídeo no chat** (foto e voz entraram em 12 dez 2026; vídeo é a próxima etapa), transcrição das mensagens de voz do chat (a transcrição que existe é a do ditado gravado nos campos, ver acima), leitura em voz gerada no servidor (o "Ouvir" ainda depende das vozes do navegador), criptografia ponta a ponta, avaliações de comportamento (a tabela existe, sem rotas), dashboards/indicadores, validação por SMS, gerenciamento da execução do projeto e fusão/desmembramento de projetos. Também fora, por enquanto: a lista completa de ocupações da CBO (ver "Classificação CBO das habilidades").
 
 ## O que falta para a implantação em nuvem
 

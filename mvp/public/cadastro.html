@@ -77,6 +77,11 @@
     </label>
     <p class="muted">Ao criar a conta, você também concorda com a <a href="/politica-de-privacidade.html" target="_blank">Política de Privacidade</a>.</p>
 
+    <div id="google-cadastro" style="display:none">
+      <p class="muted" style="text-align:center">ou crie a conta com o Google — o aceite do Termo marcado acima vale para ela também</p>
+      <div id="google-login"></div>
+    </div>
+
     <button type="submit" id="btn-cadastrar" disabled>Criar minha conta</button>
     <p class="muted">Já tem conta? <a href="/login.html">Entrar</a></p>
   </form>
@@ -87,6 +92,7 @@
 <script src="/extracao.js"></script>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script src="/endereco.js"></script>
+<script src="/google-login.js"></script>
 <script>
 const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades', tipo: 'habilidades', exemplo: 'Ex.: eu sei pintar parede, fazer alvenaria e também cozinho' });
 const blocoRecursos = ativarBlocoItens({ campoId: 'recursos', tipo: 'recursos', exemplo: 'Ex.: tenho ferramentas, pincéis e uma caminhonete' });
@@ -97,9 +103,28 @@ const campoEndereco = ativarCampoEndereco({
 });
 
 // O botão de cadastro só habilita após o aceite do Termo de Uso.
+// O botão do Google segue a mesma regra: só aparece (e só é montado)
+// depois do aceite, e o servidor exige o mesmo aceite ao criar conta nova.
 const chkTermo = document.getElementById('c-termo_uso');
 const btn = document.getElementById('btn-cadastrar');
-chkTermo.addEventListener('change', () => { btn.disabled = !chkTermo.checked; });
+let googleMontado = false;
+chkTermo.addEventListener('change', () => {
+  btn.disabled = !chkTermo.checked;
+  document.getElementById('google-cadastro').style.display = chkTermo.checked ? '' : 'none';
+  if (chkTermo.checked && !googleMontado) {
+    googleMontado = true;
+    ativarLoginGoogle({
+      containerId: 'google-login',
+      obterConsentimentos: () => ({
+        termo_uso: chkTermo.checked,
+        localizacao: document.getElementById('c-localizacao').checked,
+        match_automatizado: document.getElementById('c-match_automatizado').checked,
+        emails_notificacoes: document.getElementById('c-emails_notificacoes').checked,
+        compartilhamento_terceiros: document.getElementById('c-compartilhamento_terceiros').checked,
+      }),
+    });
+  }
+});
 
 document.getElementById('form-cadastro').addEventListener('submit', async (e) => {
   e.preventDefault();

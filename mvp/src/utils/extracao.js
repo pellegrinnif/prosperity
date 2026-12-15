@@ -97,6 +97,61 @@ function separarItens(texto) {
   return itens;
 }
 
+// Limpeza final do rótulo do item (15 dez 2026): os chips vinham
+// verbosos ("realização de serviços gerais Além das habilidades já
+// informadas", "vamos precisar também de montadores de palco",
+// "infraestrutura de som em montagem de backstage para som"). Vale
+// para os dois caminhos (IA e fallback), como rede de segurança.
+const PREFIXOS_VERBOSOS = [
+  'realizacao de', 'atuação como', 'atuacao como', 'execucao de',
+  'prestacao de', 'fornecimento de', 'vamos precisar tambem de',
+  'vamos precisar de', 'precisamos tambem de',
+];
+function limparRotulo(texto) {
+  let atual = removerPrefixo(String(texto || '').replace(/\s+/g, ' ').trim());
+  // Frase de contexto grudada no fim/meio sai inteira.
+  atual = atual.replace(/\s*al[ée]m das? (habilidades|compet[êe]ncias|recursos) j[áa] (informad[ao]s|mencionad[ao]s|citad[ao]s).*$/i, '').trim();
+  for (let vez = 0; vez < 3 && atual; vez++) {
+    const base = semAcentosMinusculas(atual);
+    const prefixo = PREFIXOS_VERBOSOS.find((x) => base.startsWith(x + ' '));
+    if (!prefixo) break;
+    atual = atual.slice(prefixo.length).trim();
+  }
+  // Cauda redundante: "... de som em montagem de backstage para som"
+  // (a última palavra já aparece no começo) -> corta a cauda.
+  const cauda = atual.match(/^(.*?)\s+em\s+.+\s+para\s+(\S+)$/i);
+  if (cauda && semAcentosMinusculas(cauda[1]).includes(semAcentosMinusculas(cauda[2]))) {
+    atual = cauda[1].trim();
+  }
+  return atual.replace(/[\s,;:.]+$/, '').trim();
+}
+
+// Funde duplicidades depois de montar os itens: mesmo texto normalizado
+// e, nas habilidades, mesmo código CBO ("atores" + "atuação como ator"
+// -> um item só; "cantores" + "canto" -> um item só), mantendo o rótulo
+// mais limpo (o mais curto; em empate, o primeiro). Itens sem CBO só
+// fundem por texto. Nunca inventa código: a fusão só descarta repetido.
+function fundirItens(itens, tipo) {
+  const porChave = new Map();
+  const ordem = [];
+  for (const item of itens) {
+    const texto = limparRotulo(item.texto);
+    if (!texto) continue;
+    const limpo = { ...item, texto };
+    const chave = tipo === 'habilidades' && limpo.cbo_codigo
+      ? 'cbo:' + limpo.cbo_codigo
+      : 'txt:' + normalizar(texto);
+    const existente = porChave.get(chave);
+    if (!existente) {
+      porChave.set(chave, limpo);
+      ordem.push(chave);
+    } else if (texto.length < existente.texto.length) {
+      porChave.set(chave, limpo);
+    }
+  }
+  return ordem.map((chave) => porChave.get(chave)).slice(0, MAX_ITENS);
+}
+
 // Monta o item de habilidade proposto (com CBO do mapa, quando houver).
 function itemHabilidade(texto, sugestaoIA) {
   const doMapa = sugerirCBO(texto);
@@ -128,10 +183,11 @@ function itemRecurso(texto, categoriaIA) {
 
 // Extração determinística (sem IA). tipo: 'habilidades' | 'recursos'.
 function extrairFallback(texto, tipo) {
-  const itens = separarItens(texto);
-  return tipo === 'recursos'
-    ? itens.map((t) => itemRecurso(t))
-    : itens.map((t) => itemHabilidade(t));
+  const itens = separarItens(texto).map((t) => limparRotulo(t)).filter(Boolean);
+  return fundirItens(
+    tipo === 'recursos' ? itens.map((t) => itemRecurso(t)) : itens.map((t) => itemHabilidade(t)),
+    tipo
+  );
 }
 
 // Extração via IA. Devolve a lista de itens ou null em qualquer falha.
@@ -159,6 +215,9 @@ async function extrairViaIA(texto, tipo) {
         '- Verbos completos, com o complemento: "instalar e configurar computadores" pode ser um item só ou dois itens completos ("instalação de computadores", "configuração de computadores"), nunca um fragmento como "sei instalar" ou "instalar" sozinho.',
         '- O item precisa fazer sentido sozinho, fora da frase original.',
         '- Frases de contexto não viram item: em "além das habilidades já informadas, vamos precisar também de montadores de palco e infraestrutura de som", os itens são só "montadores de palco" e "infraestrutura de som".',
+        '- Rótulo curto, de preferência o nome da ocupação no singular e no máximo 4 palavras: "ator", "cantor", "serviços gerais", "montador de palco", "técnico de som". Nada de frases como "realização de serviços gerais", "atuação como ator" ou "infraestrutura de som em montagem de backstage para som".',
+        '- Nunca repita a mesma ocupação com palavras diferentes: "cantores" e "canto" são um item só ("cantor"); "atores" e "atuação como ator" são um item só ("ator").',
+        'Exemplo completo: "cantores, atores e dançarinos, canto, atuação como ator, execução musical, realização de serviços gerais. Além das habilidades já informadas, vamos precisar também de montadores de palco e infraestrutura de som em montagem de backstage para som" → itens: "cantor", "ator", "dançarino", "músico instrumentista", "serviços gerais", "montador de palco", "técnico de som".',
         'Exemplo: "sei programar nas linguagens python e c# e também sei instalar e configurar computadores" → itens: "programação em Python", "programação em C#", "instalação e configuração de computadores".',
         'Para cada item, informe cbo_codigo (formato 9999-99) e cbo_titulo da ocupação correspondente na Classificação Brasileira de Ocupações (CBO 2002) — mesmo quando a habilidade vier descrita como ação ou competência ("canto", "atuação como ator", "execução musical", "montagem de palco", "infraestrutura de som", "serviços gerais"), normalize para a ocupação (cantor, ator, músico instrumentista, cenotécnico, técnico de som, auxiliar de serviços gerais) e informe o código dela. Só use null nos dois se não houver ocupação correspondente ou se você não tiver certeza — nunca invente um código.',
         'Responda SOMENTE com um array JSON, sem texto fora dele, no formato: [{"texto":"pedreiro","cbo_codigo":"7152-10","cbo_titulo":"Pedreiro"}].',
@@ -179,7 +238,7 @@ async function extrairViaIA(texto, tipo) {
     itens.push(tipo === 'recursos' ? itemRecurso(textoItem, x.categoria) : itemHabilidade(textoItem, x));
     if (itens.length >= MAX_ITENS) break;
   }
-  return itens;
+  return fundirItens(itens, tipo);
 }
 
 // Ponto de entrada: tenta a IA (se permitida e houver chave) e cai para o
@@ -197,6 +256,8 @@ async function extrairItens(texto, tipo, { permitirIA = true } = {}) {
 
 module.exports = {
   separarItens,
+  limparRotulo,
+  fundirItens,
   extrairFallback,
   extrairViaIA,
   extrairItens,

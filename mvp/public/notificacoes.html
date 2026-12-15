@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Avisos — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html"><img src="/logo.svg" alt=""><span>Projeto<br>Prosperidade</span></a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>🔔 Avisos</h1>
+  <p class="muted">Pedidos de participação nos seus projetos e respostas aos seus pedidos aparecem aqui.</p>
+  <p id="erro" class="erro"></p>
+  <div id="lista-avisos"></div>
+  <p><button type="button" class="secundario" id="btn-marcar-todas" style="display:none">Marcar todos como lidos</button></p>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script>
+async function carregarAvisos() {
+  if (!estaLogado()) { window.location.href = '/login.html'; return; }
+  try {
+    const { notificacoes, nao_lidas } = await api('/notificacoes');
+    const lista = document.getElementById('lista-avisos');
+    if (!notificacoes.length) {
+      lista.innerHTML = '<div class="card"><p class="muted">Nenhum aviso por aqui ainda.</p></div>';
+    } else {
+      lista.innerHTML = notificacoes.map((n) =>
+        '<div class="card aviso' + (n.lida ? '' : ' aviso-nao-lido') + '">' +
+        '<p><strong>' + escapeHtml(n.titulo) + '</strong>' +
+        (n.lida ? '' : ' <span class="tag">novo</span>') + '</p>' +
+        '<p>' + escapeHtml(n.mensagem) + '</p>' +
+        '<p class="muted">' + formatarData(n.criado_em) + '</p>' +
+        (n.projeto_id
+          ? '<p><a href="/projeto.html?id=' + n.projeto_id + '" onclick="marcarLida(' + n.id + ')">Abrir o projeto</a></p>'
+          : '') +
+        (n.lida ? '' : '<button type="button" class="secundario" onclick="marcarLida(' + n.id + ', true)">Marcar como lido</button>') +
+        '</div>').join('');
+    }
+    document.getElementById('btn-marcar-todas').style.display = nao_lidas > 0 ? '' : 'none';
+  } catch (e) { mostrarErro('erro', e.message); }
+}
+
+async function marcarLida(idAviso, recarregar) {
+  try {
+    await api('/notificacoes/' + idAviso + '/lida', { method: 'POST', body: '{}' });
+    atualizarContadorAvisos();
+    if (recarregar) carregarAvisos();
+  } catch (e) { /* seguir para o projeto mesmo assim */ }
+}
+
+document.getElementById('btn-marcar-todas').addEventListener('click', async () => {
+  try {
+    await api('/notificacoes/lidas', { method: 'POST', body: '{}' });
+    atualizarContadorAvisos();
+    carregarAvisos();
+  } catch (e) { mostrarErro('erro', e.message); }
+});
+
+carregarAvisos();
+</script>
+</body>
+</html>

@@ -23,12 +23,15 @@
     <label for="senha">Senha</label>
     <input id="senha" type="password" required>
     <button type="submit">Entrar</button>
+    <p class="muted" style="text-align:center">ou</p>
+    <div id="google-login"></div>
     <p class="muted">Ainda não tem conta? <a href="/cadastro.html">Criar minha conta</a></p>
   </form>
 </main>
 <footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
+<script src="/google-login.js"></script>
 <script>
 document.getElementById('form-login').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -47,6 +50,7 @@ document.getElementById('form-login').addEventListener('submit', async (e) => {
     mostrarErro('erro', err.message);
   }
 });
+ativarLoginGoogle({ containerId: 'google-login' });
 </script>
 </body>
 </html>

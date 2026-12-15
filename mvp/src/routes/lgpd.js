@@ -105,6 +105,16 @@ router.get('/me/export', autenticar, async (req, res) => {
       categoriasProjetos = catp.rows;
     } catch (e) { /* migração nova ainda não aplicada */ }
 
+    // Avisos in-app recebidos (se a migração de notificações já rodou).
+    let notificacoes = [];
+    try {
+      const r = await db.query(
+        'SELECT tipo, projeto_id, titulo, mensagem, lida, criado_em FROM notificacoes WHERE usuario_id = $1 ORDER BY criado_em DESC',
+        [req.usuarioId]
+      );
+      notificacoes = r.rows;
+    } catch (e) { /* migração ainda não aplicada */ }
+
     await registrarAuditoria({
       tabela: 'usuarios', registroId: req.usuarioId, acao: 'exportacao_dados',
       usuarioId: req.usuarioId, ip: req.ip || null,
@@ -123,6 +133,7 @@ router.get('/me/export', autenticar, async (req, res) => {
       categorias_recursos: categoriasRecursos,
       classificacoes_cbo_projetos: classificacoesProjetos,
       categorias_recursos_projetos: categoriasProjetos,
+      notificacoes,
     });
   } catch (err) {
     console.error('[lgpd export]', err.message);
