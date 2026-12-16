@@ -14,6 +14,10 @@ const {
 const {
   clientIdGoogle, googleHabilitado, verificarCredencialGoogle,
 } = require('../utils/google');
+const { enviarEmail } = require('../mailer');
+const {
+  gerarTokenRedefinicao, hashToken, expiracao,
+} = require('../utils/redefinicao-senha');
 
 const router = express.Router();
 
@@ -204,6 +208,94 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     console.error('[auth/login]', err.message);
     return res.status(500).json({ erro: 'Erro ao entrar. Tente novamente.' });
+  }
+});
+
+
+// POST /api/auth/esqueci-senha — envia link de redefinição por e-mail.
+// Resposta sempre genérica (não revela se o e-mail tem conta). Conta só
+// Google não tem senha: nenhum link é enviado, a orientação vai na tela
+// de login pelo botão do Google. Sem a migração, responde genérico igual.
+router.post('/esqueci-senha', async (req, res) => {
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const generica = {
+    mensagem: 'Se este e-mail tiver uma conta com senha, você receberá um link para criar uma nova senha. O link vale por 1 hora.',
+  };
+  if (!email) return res.status(400).json({ erro: 'Informe o seu e-mail.' });
+  try {
+    const r = await db.query(
+      'SELECT id, nome, email, senha_hash, ativo FROM usuarios WHERE lower(email) = $1',
+      [email]
+    );
+    const usuario = r.rows[0];
+    if (usuario && usuario.ativo && usuario.senha_hash) {
+      const token = gerarTokenRedefinicao();
+      await db.query(
+        `INSERT INTO redefinicoes_senha (usuario_id, token_hash, expira_em)
+         VALUES ($1, $2, $3)`,
+        [usuario.id, hashToken(token), expiracao()]
+      );
+      const base = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+      const link = `${base}/redefinir-senha.html?token=${token}`;
+      await enviarEmail({
+        para: usuario.email,
+        assunto: 'Redefinir sua senha — Plataforma Prosperidade',
+        texto: `Olá, ${usuario.nome}!\n\n` +
+          'Recebemos um pedido para redefinir a sua senha na Plataforma Prosperidade.\n\n' +
+          `Para criar uma nova senha, abra este link (vale por 1 hora e só pode ser usado uma vez):\n${link}\n\n` +
+          'Se não foi você que pediu, ignore este e-mail — sua senha continua a mesma.\n\n' +
+          'Projeto Prosperidade — problemas e soluções moram perto.',
+      });
+      await registrarAuditoria({
+        tabela: 'usuarios', registroId: usuario.id, acao: 'redefinicao_senha_solicitada',
+        usuarioId: usuario.id, ip: req.ip || null, detalhes: 'Link de redefinição enviado por e-mail.',
+      });
+    }
+    return res.json(generica);
+  } catch (err) {
+    // Migração pendente ou falha de envio: a resposta continua genérica.
+    console.error('[auth/esqueci-senha]', err.message);
+    return res.json(generica);
+  }
+});
+
+// POST /api/auth/redefinir-senha — troca a senha com o token do link.
+router.post('/redefinir-senha', async (req, res) => {
+  const { token, nova_senha } = req.body || {};
+  if (!token || !nova_senha) {
+    return res.status(400).json({ erro: 'Link e nova senha são obrigatórios.' });
+  }
+  if (String(nova_senha).length < 6) {
+    return res.status(400).json({ erro: 'A senha deve ter pelo menos 6 caracteres.' });
+  }
+  try {
+    const r = await db.query(
+      `SELECT id, usuario_id FROM redefinicoes_senha
+       WHERE token_hash = $1 AND usado_em IS NULL AND expira_em > now()`,
+      [hashToken(token)]
+    );
+    if (r.rows.length === 0) {
+      return res.status(400).json({
+        erro: 'Este link não vale mais (expirou ou já foi usado). Peça um novo em "Esqueci minha senha".',
+      });
+    }
+    const pedido = r.rows[0];
+    const senhaHash = await bcrypt.hash(String(nova_senha), 10);
+    await db.query('UPDATE usuarios SET senha_hash = $1 WHERE id = $2', [senhaHash, pedido.usuario_id]);
+    await db.query('UPDATE redefinicoes_senha SET usado_em = now() WHERE id = $1', [pedido.id]);
+    // Invalida outros links pendentes da mesma conta.
+    await db.query(
+      'UPDATE redefinicoes_senha SET usado_em = now() WHERE usuario_id = $1 AND usado_em IS NULL',
+      [pedido.usuario_id]
+    );
+    await registrarAuditoria({
+      tabela: 'usuarios', registroId: pedido.usuario_id, acao: 'senha_redefinida',
+      usuarioId: pedido.usuario_id, ip: req.ip || null, detalhes: 'Senha redefinida pelo link do e-mail.',
+    });
+    return res.json({ mensagem: 'Senha alterada. Agora é só entrar com a nova senha.' });
+  } catch (err) {
+    console.error('[auth/redefinir-senha]', err.message);
+    return res.status(500).json({ erro: 'Erro ao redefinir a senha. Tente novamente.' });
   }
 });
 

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nova senha — Plataforma Prosperidade</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="logo" href="/index.html"><img src="/logo.svg" alt=""><span>Projeto<br>Prosperidade</span></a>
+    <nav id="nav"></nav>
+  </div>
+</header>
+<main>
+  <h1>Criar nova senha</h1>
+  <form id="form-redefinir" class="card">
+    <p id="erro" class="erro"></p>
+    <p class="muted" id="msg" aria-live="polite"></p>
+    <label for="nova-senha">Nova senha (pelo menos 6 caracteres)</label>
+    <input id="nova-senha" type="password" required minlength="6">
+    <label for="confirmar-senha">Repita a nova senha</label>
+    <input id="confirmar-senha" type="password" required minlength="6">
+    <button type="submit">Salvar nova senha</button>
+    <p class="muted"><a href="/login.html">Voltar para entrar</a></p>
+  </form>
+</main>
+<footer>Projeto Prosperidade — problemas e soluções moram perto.</footer>
+<script src="/app.js"></script>
+<script>
+const token = new URLSearchParams(window.location.search).get('token');
+if (!token) {
+  mostrarErro('erro', 'Este link está incompleto. Peça um novo em "Esqueci minha senha" na tela de entrar.');
+}
+document.getElementById('form-redefinir').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  mostrarErro('erro', '');
+  const nova = document.getElementById('nova-senha').value;
+  if (nova !== document.getElementById('confirmar-senha').value) {
+    mostrarErro('erro', 'As duas senhas não são iguais. Confira e tente de novo.');
+    return;
+  }
+  try {
+    const { mensagem } = await api('/auth/redefinir-senha', {
+      method: 'POST',
+      body: JSON.stringify({ token, nova_senha: nova }),
+    });
+    document.getElementById('msg').textContent = mensagem;
+    setTimeout(() => { window.location.href = '/login.html'; }, 1500);
+  } catch (err) { mostrarErro('erro', err.message); }
+});
+</script>
+</body>
+</html>
