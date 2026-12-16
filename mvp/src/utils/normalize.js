@@ -49,7 +49,11 @@ function normalizarLista(lista) {
 // linha, ou array) numa lista limpa de valores originais (não normalizados).
 function parseLista(valor) {
   if (Array.isArray(valor)) {
-    return valor.map((v) => String(v).trim()).filter(Boolean);
+    // Itens podem vir como objetos { texto, remoto } (match remoto,
+    // 16 dez 2026): a lista de textos continua sendo só os textos.
+    return valor
+      .map((v) => String(v && typeof v === 'object' ? (v.texto || '') : v).trim())
+      .filter(Boolean);
   }
   if (typeof valor === 'string') {
     return valor.split(/[,\n;]+/).map((v) => v.trim()).filter(Boolean);

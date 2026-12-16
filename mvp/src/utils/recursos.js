@@ -178,18 +178,17 @@ async function sincronizarCategorias(db, dono, recursos) {
     const itens = [];
     const normasVistas = new Set();
     for (const item of Array.isArray(recursos) ? recursos : []) {
-      const texto = String(item).trim();
+      const texto = String(item && typeof item === 'object' ? (item.texto || '') : item).trim();
       if (!texto) continue;
       const norm = normalizar(texto);
       if (!norm || normasVistas.has(norm)) continue;
       normasVistas.add(norm);
-      itens.push({ texto, norm });
+      // Match remoto (16 dez 2026): só itens do projeto podem ser remotos.
+      itens.push({ texto, norm, remoto: coluna === 'projeto_id' && !!(item && typeof item === 'object' && item.remoto) });
     }
-    for (const { texto, norm } of itens) {
+    for (const { texto, norm, remoto } of itens) {
       const { categoria, origem } = classificarCategoria(texto);
-      await db.query(
-        `INSERT INTO categorias_recursos (${coluna}, texto_original, texto_norm, categoria, origem)
-         VALUES ($1,$2,$3,$4,$5)
+      const conflito = `
          ON CONFLICT (${coluna}, texto_norm) DO UPDATE SET
            texto_original = EXCLUDED.texto_original,
            categoria = CASE
@@ -200,9 +199,23 @@ async function sincronizarCategorias(db, dono, recursos) {
              WHEN categorias_recursos.origem = 'manual' THEN 'manual'
              WHEN EXCLUDED.origem IS NULL THEN categorias_recursos.origem
              ELSE EXCLUDED.origem END,
-           atualizado_em = now()`,
-        [donoId, texto, norm, categoria, origem]
-      );
+           atualizado_em = now()`;
+      try {
+        await db.query(
+          `INSERT INTO categorias_recursos (${coluna}, texto_original, texto_norm, categoria, origem, remoto)
+           VALUES ($1,$2,$3,$4,$5,$6)` + conflito.replace(
+             'texto_original = EXCLUDED.texto_original,',
+             'texto_original = EXCLUDED.texto_original, remoto = EXCLUDED.remoto,'),
+          [donoId, texto, norm, categoria, origem, remoto]
+        );
+      } catch (e) {
+        if (e.code !== '42703') throw e;
+        await db.query(
+          `INSERT INTO categorias_recursos (${coluna}, texto_original, texto_norm, categoria, origem)
+           VALUES ($1,$2,$3,$4,$5)` + conflito,
+          [donoId, texto, norm, categoria, origem]
+        );
+      }
     }
     await db.query(
       `DELETE FROM categorias_recursos
@@ -220,13 +233,24 @@ async function sincronizarCategorias(db, dono, recursos) {
 async function listarCategorias(db, dono) {
   const coluna = dono && dono.projetoId ? 'projeto_id' : 'usuario_id';
   const donoId = dono && dono.projetoId ? dono.projetoId : dono && dono.usuarioId;
-  const r = await db.query(
-    `SELECT id, usuario_id, projeto_id, texto_original, texto_norm, categoria, origem,
-            criado_em, atualizado_em
-     FROM categorias_recursos WHERE ${coluna} = $1 ORDER BY texto_original`,
-    [donoId]
-  );
-  return r.rows;
+  try {
+    const r = await db.query(
+      `SELECT id, usuario_id, projeto_id, texto_original, texto_norm, categoria, origem, remoto,
+              criado_em, atualizado_em
+       FROM categorias_recursos WHERE ${coluna} = $1 ORDER BY texto_original`,
+      [donoId]
+    );
+    return r.rows;
+  } catch (e) {
+    if (e.code !== '42703') throw e;
+    const r = await db.query(
+      `SELECT id, usuario_id, projeto_id, texto_original, texto_norm, categoria, origem,
+              criado_em, atualizado_em
+       FROM categorias_recursos WHERE ${coluna} = $1 ORDER BY texto_original`,
+      [donoId]
+    );
+    return r.rows;
+  }
 }
 
 // IA em segundo plano para itens em 'outros' (origem 'ia').

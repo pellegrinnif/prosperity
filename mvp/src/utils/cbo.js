@@ -421,13 +421,24 @@ async function confirmarOuCorrigir(db, usuarioId, classificacaoId, dados) {
 // sem tela de confirmação: a origem fica guardada e o match usa o código.
 
 async function listarClassificacoesProjeto(db, projetoId) {
-  const r = await db.query(
-    `SELECT id, projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo,
-            origem_classificacao, confirmado, criado_em, atualizado_em
-     FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
-    [projetoId]
-  );
-  return r.rows;
+  try {
+    const r = await db.query(
+      `SELECT id, projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo,
+              origem_classificacao, confirmado, remoto, criado_em, atualizado_em
+       FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
+      [projetoId]
+    );
+    return r.rows;
+  } catch (e) {
+    if (e.code !== '42703') throw e;
+    const r = await db.query(
+      `SELECT id, projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo,
+              origem_classificacao, confirmado, criado_em, atualizado_em
+       FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
+      [projetoId]
+    );
+    return r.rows;
+  }
 }
 
 // Sincroniza as classificações das habilidades necessárias de um projeto.
@@ -438,19 +449,22 @@ async function sincronizarClassificacoesProjeto(db, projetoId, habilidadesNecess
     const itens = [];
     const normasVistas = new Set();
     for (const item of Array.isArray(habilidadesNecessarias) ? habilidadesNecessarias : []) {
-      const texto = String(item).trim();
+      const texto = String(item && typeof item === 'object' ? (item.texto || '') : item).trim();
       if (!texto) continue;
       const norm = normalizar(texto);
       if (!norm || normasVistas.has(norm)) continue;
       normasVistas.add(norm);
-      itens.push({ texto, norm });
+      itens.push({ texto, norm, remoto: !!(item && typeof item === 'object' && item.remoto) });
     }
-    for (const { texto, norm } of itens) {
+    for (const { texto, norm, remoto } of itens) {
       const sugestao = sugerirCBO(texto);
-      await db.query(
-        `INSERT INTO classificacoes_cbo_projeto
-           (projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo, origem_classificacao)
-         VALUES ($1,$2,$3,$4,$5,$6)
+      const params = [
+        projetoId, texto, norm,
+        sugestao ? sugestao.codigo : null,
+        sugestao ? sugestao.titulo : null,
+        sugestao ? 'mapa' : null,
+      ];
+      const conflito = `
          ON CONFLICT (projeto_id, texto_norm) DO UPDATE SET
            texto_original = EXCLUDED.texto_original,
            cbo_codigo = CASE
@@ -465,14 +479,40 @@ async function sincronizarClassificacoesProjeto(db, projetoId, habilidadesNecess
              WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN 'manual'
              WHEN EXCLUDED.origem_classificacao IS NULL THEN classificacoes_cbo_projeto.origem_classificacao
              ELSE EXCLUDED.origem_classificacao END,
-           atualizado_em = now()`,
-        [
-          projetoId, texto, norm,
-          sugestao ? sugestao.codigo : null,
-          sugestao ? sugestao.titulo : null,
-          sugestao ? 'mapa' : null,
-        ]
-      );
+           atualizado_em = now()`;
+      try {
+        // Match remoto (16 dez 2026): grava a flag do item; sem a
+        // migração, cai para a inserção antiga (sem a coluna).
+        await db.query(
+          `INSERT INTO classificacoes_cbo_projeto
+             (projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo, origem_classificacao, remoto)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (projeto_id, texto_norm) DO UPDATE SET
+             texto_original = EXCLUDED.texto_original, remoto = EXCLUDED.remoto,
+             cbo_codigo = CASE
+               WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN classificacoes_cbo_projeto.cbo_codigo
+               WHEN EXCLUDED.cbo_codigo IS NULL THEN classificacoes_cbo_projeto.cbo_codigo
+               ELSE EXCLUDED.cbo_codigo END,
+             cbo_titulo = CASE
+               WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN classificacoes_cbo_projeto.cbo_titulo
+               WHEN EXCLUDED.cbo_titulo IS NULL THEN classificacoes_cbo_projeto.cbo_titulo
+               ELSE EXCLUDED.cbo_titulo END,
+             origem_classificacao = CASE
+               WHEN classificacoes_cbo_projeto.origem_classificacao = 'manual' THEN 'manual'
+               WHEN EXCLUDED.origem_classificacao IS NULL THEN classificacoes_cbo_projeto.origem_classificacao
+               ELSE EXCLUDED.origem_classificacao END,
+             atualizado_em = now()`,
+          [...params, remoto]
+        );
+      } catch (e) {
+        if (e.code !== '42703') throw e;
+        await db.query(
+          `INSERT INTO classificacoes_cbo_projeto
+             (projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo, origem_classificacao)
+           VALUES ($1,$2,$3,$4,$5,$6)` + conflito,
+          params
+        );
+      }
     }
     await db.query(
       `DELETE FROM classificacoes_cbo_projeto

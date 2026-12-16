@@ -138,4 +138,19 @@ assert.strictEqual(r.score, PESOS.habilidade.cbo_exato + PESOS.recurso.categoria
 assert.ok(r.motivo.includes('Habilidade: pedreiros (CBO 7152-10)'), r.motivo);
 assert.ok(r.motivo.includes('Recurso: ferramentas (ferramentas e equipamentos)'), r.motivo);
 
+// --- Match remoto (16 dez 2026): par remoto pontua igual e é sinalizado ---
+r = pontuarMatch(
+  { habilidades: [{ texto: 'assessoria jurídica', texto_norm: 'assessoria juridica' }], recursos: [] },
+  { habilidades: [{ texto: 'assessoria jurídica', texto_norm: 'assessoria juridica', remoto: true }], recursos: [] }
+);
+assert.ok(r.score > 0);
+assert.deepStrictEqual(r.itens_remotos_em_comum, ['assessoria jurídica']);
+assert.ok(r.motivo.includes('(à distância)'), r.motivo);
+r = pontuarMatch(
+  { habilidades: [{ texto: 'pedreiro', texto_norm: 'pedreiro' }], recursos: [] },
+  { habilidades: [{ texto: 'pedreiro', texto_norm: 'pedreiro' }], recursos: [] }
+);
+assert.deepStrictEqual(r.itens_remotos_em_comum, []);
+assert.ok(!r.motivo.includes('à distância'), r.motivo);
+
 console.log('Teste match OK: pontuação graduada de habilidades (CBO) e recursos (categoria).');

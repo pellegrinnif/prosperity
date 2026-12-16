@@ -48,8 +48,8 @@
   await exigirLogin();
 })();
 
-const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
-const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', permitirRemoto: true, exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
+const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', permitirRemoto: true, exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
 const campoEndereco = ativarCampoEndereco({
   containerId: 'endereco',
   rotulo: 'Onde o projeto acontece (endereço, bairro, cidade)',

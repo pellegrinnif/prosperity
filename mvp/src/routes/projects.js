@@ -76,6 +76,18 @@ function parseListaFormulario(valor) {
   return parseLista(valor);
 }
 
+// Itens com a flag do match remoto (16 dez 2026): a tela envia objetos
+// { texto, remoto } nos chips organizados; texto simples vira item
+// presencial. Devolve a lista bruta para a classificação gravar a flag.
+function parseItensFormulario(valor) {
+  let lista = valor;
+  if (typeof valor === 'string' && valor.trim().startsWith('[')) {
+    try { lista = JSON.parse(valor); } catch (e) { lista = null; }
+  }
+  if (Array.isArray(lista)) return lista;
+  return parseLista(valor);
+}
+
 // Tenta as consultas na ordem dada, pulando para a próxima quando uma
 // coluna ainda não existe (42703: migração não aplicada). As colunas
 // opcionais hoje são imagem_path e as do texto original do bloco único
@@ -96,8 +108,9 @@ async function consultarComFallback(tentativas) {
 // Classifica habilidades (CBO) e recursos (categorias) do projeto.
 // Nunca quebra criar/editar projeto (inclusive sem a migração nova).
 async function classificarProjeto(projetoId, hab, rec) {
-  await sincronizarClassificacoesProjeto(db, projetoId, hab);
-  await sincronizarCategorias(db, { projetoId }, rec);
+  // null = lado não enviado na edição: mantém classificações e flags.
+  if (hab !== null && hab !== undefined) await sincronizarClassificacoesProjeto(db, projetoId, hab);
+  if (rec !== null && rec !== undefined) await sincronizarCategorias(db, { projetoId }, rec);
 }
 
 // ---- Mídia do chat (imagem e mensagem de voz gravada) ----
@@ -256,10 +269,11 @@ router.get('/recommended', autenticar, async (req, res) => {
       });
     }
 
-    // Candidatos: ativos, de outra pessoa, sem participação minha, a até 1 km.
-    const r = await db.query(
-      `SELECT p.*, u.nome AS dono_nome,
-              ${HAVERSINE} AS distancia_km
+    // Candidatos: ativos, de outra pessoa, sem participação minha, a até
+    // 1 km — ou com algum item necessário marcado remoto (match remoto,
+    // 16 dez 2026), sem filtro de distância para esses. Sem a migração
+    // do match remoto, a segunda consulta falha e vale só o raio de 1 km.
+    const baseCandidatos = `
        FROM projetos p JOIN usuarios u ON u.id = p.dono_id
        WHERE p.status = 'ativo'
          AND p.dono_id <> $3
@@ -267,12 +281,33 @@ router.get('/recommended', autenticar, async (req, res) => {
            SELECT 1 FROM participacoes pa
            WHERE pa.projeto_id = p.id AND pa.usuario_id = $3
              AND pa.status IN ('pendente','aprovado')
-         )
-         AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
-         AND ${HAVERSINE} <= 1
-       ORDER BY distancia_km ASC`,
-      [usuario.latitude, usuario.longitude, req.usuarioId]
-    );
+         )`;
+    let r;
+    try {
+      r = await db.query(
+        `SELECT p.*, u.nome AS dono_nome,
+                CASE WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+                     THEN ${HAVERSINE} ELSE NULL END AS distancia_km
+         ${baseCandidatos}
+           AND (
+             (p.latitude IS NOT NULL AND p.longitude IS NOT NULL AND ${HAVERSINE} <= 1)
+             OR EXISTS (SELECT 1 FROM classificacoes_cbo_projeto c
+                        WHERE c.projeto_id = p.id AND c.remoto)
+             OR EXISTS (SELECT 1 FROM categorias_recursos cr
+                        WHERE cr.projeto_id = p.id AND cr.remoto)
+           )`,
+        [usuario.latitude, usuario.longitude, req.usuarioId]
+      );
+    } catch (e) {
+      if (e.code !== '42703' && e.code !== '42P01') throw e;
+      r = await db.query(
+        `SELECT p.*, u.nome AS dono_nome, ${HAVERSINE} AS distancia_km
+         ${baseCandidatos}
+           AND p.latitude IS NOT NULL AND p.longitude IS NOT NULL
+           AND ${HAVERSINE} <= 1`,
+        [usuario.latitude, usuario.longitude, req.usuarioId]
+      );
+    }
     const candidatos = r.rows;
     if (candidatos.length === 0) return res.json({ recomendados: [] });
     const idsCandidatos = candidatos.map((p) => p.id);
@@ -296,15 +331,29 @@ router.get('/recommended', autenticar, async (req, res) => {
           [req.usuarioId]
         ),
         db.query(
-          `SELECT projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo
+          `SELECT projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo, remoto
            FROM classificacoes_cbo_projeto WHERE projeto_id = ANY($1::int[])`,
           [idsCandidatos]
-        ),
+        ).catch((e) => {
+          if (e.code !== '42703') throw e;
+          return db.query(
+            `SELECT projeto_id, texto_original, texto_norm, cbo_codigo, cbo_titulo
+             FROM classificacoes_cbo_projeto WHERE projeto_id = ANY($1::int[])`,
+            [idsCandidatos]
+          );
+        }),
         db.query(
-          `SELECT projeto_id, texto_original, texto_norm, categoria
+          `SELECT projeto_id, texto_original, texto_norm, categoria, remoto
            FROM categorias_recursos WHERE projeto_id = ANY($1::int[])`,
           [idsCandidatos]
-        ),
+        ).catch((e) => {
+          if (e.code !== '42703') throw e;
+          return db.query(
+            `SELECT projeto_id, texto_original, texto_norm, categoria
+             FROM categorias_recursos WHERE projeto_id = ANY($1::int[])`,
+            [idsCandidatos]
+          );
+        }),
       ]);
       minhasHabilidades = minhasClass.rows;
       meusRecursos = minhasCat.rows;
@@ -351,21 +400,32 @@ router.get('/recommended', autenticar, async (req, res) => {
               texto_norm: (p.recursos_necessarios_norm || [])[i] || null,
               categoria: null,
             }));
-        const { score, motivo, itens_em_comum } = pontuarMatch(
+        const { score, motivo, itens_em_comum, itens_remotos_em_comum } = pontuarMatch(
           { habilidades: minhasHabilidades, recursos: meusRecursos },
           { habilidades: habProjeto, recursos: recProjeto }
         );
-        const distancia = Number(p.distancia_km);
+        const distancia = p.distancia_km === null || p.distancia_km === undefined
+          ? null : Number(p.distancia_km);
+        const local = distancia !== null && distancia <= 1;
         return {
           projeto: semEnderecoExato(p),
-          distancia_km: Number(distancia.toFixed(2)),
+          distancia_km: distancia === null ? null : Number(distancia.toFixed(2)),
           score,
           motivo,
           itens_em_comum,
+          itens_remotos_em_comum,
+          // À distância: entrou pelo item remoto, fora do raio de 1 km.
+          a_distancia: !local && itens_remotos_em_comum.length > 0,
+          _local: local,
         };
       })
-      .filter((r) => r.score > 0)
-      .sort((a, b) => b.score - a.score || a.distancia_km - b.distancia_km);
+      // Projeto distante só aparece se algum par casado é remoto;
+      // match apenas presencial fora do raio não entra.
+      .filter((r) => r.score > 0 && (r._local || r.itens_remotos_em_comum.length > 0))
+      .sort((a, b) => b.score - a.score
+        || Number(b._local) - Number(a._local)
+        || (a.distancia_km ?? Infinity) - (b.distancia_km ?? Infinity))
+      .map(({ _local, ...resto }) => resto);
     return res.json({ recomendados });
   } catch (err) {
     console.error('[projects recommended]', err.message);
@@ -443,7 +503,7 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
       Object.assign(projeto, endereco);
     }
     if (imagemPath && !projeto.imagem_path) apagarArquivoImagem(imagemPath);
-    await classificarProjeto(projeto.id, hab, rec);
+    await classificarProjeto(projeto.id, parseItensFormulario(habilidades_necessarias), parseItensFormulario(recursos_necessarios));
     return res.status(201).json({ projeto });
   } catch (err) {
     apagarArquivoImagem(imagemPath);
@@ -501,15 +561,29 @@ router.get('/:id', async (req, res) => {
     try {
       const [cp, cat] = await Promise.all([
         db.query(
-          `SELECT texto_original, cbo_codigo, cbo_titulo, origem_classificacao
+          `SELECT texto_original, cbo_codigo, cbo_titulo, origem_classificacao, remoto
            FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
           [req.params.id]
-        ),
+        ).catch((e) => {
+          if (e.code !== '42703') throw e;
+          return db.query(
+            `SELECT texto_original, cbo_codigo, cbo_titulo, origem_classificacao
+             FROM classificacoes_cbo_projeto WHERE projeto_id = $1 ORDER BY texto_original`,
+            [req.params.id]
+          );
+        }),
         db.query(
-          `SELECT texto_original, categoria, origem
+          `SELECT texto_original, categoria, origem, remoto
            FROM categorias_recursos WHERE projeto_id = $1 ORDER BY texto_original`,
           [req.params.id]
-        ),
+        ).catch((e) => {
+          if (e.code !== '42703') throw e;
+          return db.query(
+            `SELECT texto_original, categoria, origem
+             FROM categorias_recursos WHERE projeto_id = $1 ORDER BY texto_original`,
+            [req.params.id]
+          );
+        }),
       ]);
       classificacoesProjeto = cp.rows;
       categoriasProjeto = cat.rows;
@@ -616,7 +690,11 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
     if ((novaImagem || removerImagem) && projeto.imagem_path && projeto.imagem_path !== imagemFinal) {
       apagarArquivoImagem(projeto.imagem_path);
     }
-    await classificarProjeto(atualizado.id, hab, rec);
+    await classificarProjeto(
+      atualizado.id,
+      habilidades_necessarias === undefined ? null : parseItensFormulario(habilidades_necessarias),
+      recursos_necessarios === undefined ? null : parseItensFormulario(recursos_necessarios)
+    );
     return res.json({ projeto: atualizado });
   } catch (err) {
     if (req.file) apagarArquivoImagem(req.file.filename);

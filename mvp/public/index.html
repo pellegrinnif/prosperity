@@ -111,7 +111,12 @@ async function mostrarAba(aba) {
       }
       area.innerHTML = '<ul class="lista">' + recomendados.map((r) =>
         itemProjeto(r.projeto,
-          '<p><strong>' + escapeHtml(r.motivo) + '</strong> · ' + formatarDistancia(r.distancia_km) + '</p>')
+          '<p><strong>' + escapeHtml(r.motivo) + '</strong>' +
+          (r.a_distancia
+            ? ' · <span class="tag">À distância</span>' +
+              (r.distancia_km !== null && r.distancia_km !== undefined
+                ? ' · ' + formatarDistancia(r.distancia_km) : '')
+            : ' · ' + formatarDistancia(r.distancia_km)) + '</p>')
       ).join('') + '</ul>';
     } else {
       const { projetos } = await api('/projects/mine');

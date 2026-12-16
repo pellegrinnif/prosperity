@@ -188,6 +188,7 @@ function prepararItem(item) {
     cbo_codigo: item.cbo_codigo || null,
     cbo_titulo: item.cbo_titulo || null,
     categoria: item.categoria || null,
+    remoto: item.remoto === true,
   };
 }
 
@@ -206,9 +207,10 @@ function pontuarMatch(usuario, projeto) {
   const pares = [...paresHab, ...paresRec].sort((a, b) => b.peso - a.peso);
   const score = pares.reduce((soma, p) => soma + p.peso, 0);
 
+  const comRemoto = (trecho, par) => (par.itemProjeto.remoto ? trecho + ' (à distância)' : trecho);
   const trechos = [
-    ...paresHab.sort((a, b) => b.peso - a.peso).map(motivoHabilidade),
-    ...paresRec.sort((a, b) => b.peso - a.peso).map(motivoRecurso),
+    ...paresHab.sort((a, b) => b.peso - a.peso).map((p) => comRemoto(motivoHabilidade(p), p)),
+    ...paresRec.sort((a, b) => b.peso - a.peso).map((p) => comRemoto(motivoRecurso(p), p)),
   ];
   const MAX_TRECHOS = 4;
   let motivo = trechos.slice(0, MAX_TRECHOS).join(' · ');
@@ -218,11 +220,13 @@ function pontuarMatch(usuario, projeto) {
     score,
     motivo,
     itens_em_comum: pares.map((p) => p.itemProjeto.texto),
+    itens_remotos_em_comum: pares.filter((p) => p.itemProjeto.remoto).map((p) => p.itemProjeto.texto),
     detalhes: pares.map((p) => ({
       tipo: p.tipo,
       peso: p.peso,
       item_usuario: p.itemUsuario.texto,
       item_projeto: p.itemProjeto.texto,
+      remoto: p.itemProjeto.remoto === true,
     })),
   };
 }

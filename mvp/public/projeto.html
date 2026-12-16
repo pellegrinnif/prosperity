@@ -154,8 +154,8 @@ function mostrarAba(aba) {
 
 // Bloco único de habilidades/recursos na edição, igual ao novo projeto
 // (só aparece para o dono, junto com o formulário).
-const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
-const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
+const blocoHabilidades = ativarBlocoItens({ campoId: 'habilidades_necessarias', tipo: 'habilidades', permitirRemoto: true, exemplo: 'Ex.: precisamos de pedreiros, pintores e alguém que saiba jardinagem' });
+const blocoRecursos = ativarBlocoItens({ campoId: 'recursos_necessarios', tipo: 'recursos', permitirRemoto: true, exemplo: 'Ex.: precisamos de tintas, madeira e uma caminhonete' });
 const campoEndereco = ativarCampoEndereco({
   containerId: 'endereco',
   rotulo: 'Onde o projeto acontece (endereço, bairro, cidade)',
@@ -266,7 +266,7 @@ async function carregar() {
         blocoHabilidades.definir({
           texto: projeto.habilidades_necessarias_texto,
           itens: (projeto.habilidades_necessarias || []).map((t) => cboPorTexto[t]
-            ? { texto: t, cbo_codigo: cboPorTexto[t].cbo_codigo, cbo_titulo: cboPorTexto[t].cbo_titulo }
+            ? { texto: t, cbo_codigo: cboPorTexto[t].cbo_codigo, cbo_titulo: cboPorTexto[t].cbo_titulo, remoto: !!cboPorTexto[t].remoto }
             : t),
         });
         const categoriaPorTexto = {};
@@ -274,7 +274,7 @@ async function carregar() {
         blocoRecursos.definir({
           texto: projeto.recursos_necessarios_texto,
           itens: (projeto.recursos_necessarios || []).map((t) => categoriaPorTexto[t]
-            ? { texto: t, categoria: categoriaPorTexto[t].categoria }
+            ? { texto: t, categoria: categoriaPorTexto[t].categoria, remoto: !!categoriaPorTexto[t].remoto }
             : t),
         });
         edicaoPreenchida = true;

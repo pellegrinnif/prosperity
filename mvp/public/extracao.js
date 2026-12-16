@@ -36,7 +36,7 @@ const ROTULOS_CATEGORIA_UI = {
 
 const blocosItens = {};
 
-function ativarBlocoItens({ campoId, tipo, exemplo }) {
+function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
   if (blocosItens[campoId]) return blocosItens[campoId];
   const campo = document.getElementById(campoId);
   if (!campo) return null;
@@ -104,10 +104,18 @@ function ativarBlocoItens({ campoId, tipo, exemplo }) {
   function renderizarChips() {
     areaChips.innerHTML = itens.map((item, i) => {
       const rotulo = rotuloItem(item);
-      return '<span class="chip">' +
+      return '<span class="chip' + (item.remoto ? ' chip-remoto' : '') + '">' +
         '<button type="button" class="chip-texto" data-editar="' + i + '" title="Toque para corrigir">' +
         escapeHtml(item.texto) + (rotulo ? ' <span class="chip-rotulo">' + escapeHtml(rotulo) + '</span>' : '') +
+        (item.remoto ? ' <span class="chip-rotulo">· remoto</span>' : '') +
         '</button>' +
+        // Match remoto (16 dez 2026): só nos blocos de projeto, o dono
+        // marca item a item o que pode ser feito à distância.
+        (permitirRemoto
+          ? '<button type="button" class="chip-remoto-btn' + (item.remoto ? ' ativo' : '') +
+            '" data-remoto="' + i + '" aria-pressed="' + (item.remoto ? 'true' : 'false') +
+            '" title="Pode ser feito à distância, sem estar no bairro">Remoto</button>'
+          : '') +
         '<button type="button" class="chip-remover" data-remover="' + i + '" aria-label="Remover ' + escapeHtml(item.texto) + '">×</button>' +
         '</span>';
     }).join('');
@@ -118,6 +126,13 @@ function ativarBlocoItens({ campoId, tipo, exemplo }) {
     areaChips.querySelectorAll('[data-remover]').forEach((b) => {
       b.addEventListener('click', () => {
         itens.splice(Number(b.dataset.remover), 1);
+        renderizarChips();
+      });
+    });
+    areaChips.querySelectorAll('[data-remoto]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const i = Number(b.dataset.remoto);
+        itens[i] = { ...itens[i], remoto: !itens[i].remoto };
         renderizarChips();
       });
     });
@@ -195,7 +210,12 @@ function ativarBlocoItens({ campoId, tipo, exemplo }) {
       const chipsValem = itens.length > 0 && textoOrganizado !== null && texto === textoOrganizado;
       return {
         texto,
-        itens: chipsValem ? itens.map((i) => i.texto) : campoParaLista(texto),
+        // Com remoto permitido, os itens vão como objetos { texto, remoto }.
+        itens: chipsValem
+          ? (permitirRemoto
+              ? itens.map((i) => ({ texto: i.texto, remoto: !!i.remoto }))
+              : itens.map((i) => i.texto))
+          : campoParaLista(texto),
       };
     },
   };

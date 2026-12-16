@@ -634,3 +634,8 @@ button.bloco-itens-voz {
 .aviso { border-left: 4px solid var(--borda); }
 .aviso-nao-lido { border-left-color: var(--verde-escuro); background: var(--verde-claro); }
 .aviso a { font-weight: 700; }
+
+/* Match remoto (16 dez 2026): botão Remoto nos chips do projeto */
+.chip-remoto { outline: 2px solid var(--ambar, #d97706); }
+.chip-remoto-btn { font-size: 0.8rem; padding: 0.15rem 0.5rem; }
+.chip-remoto-btn.ativo { background: var(--ambar, #d97706); color: #fff; }
