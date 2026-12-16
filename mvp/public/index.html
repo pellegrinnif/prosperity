@@ -124,10 +124,20 @@ async function mostrarAba(aba) {
         area.innerHTML = '<p class="muted">Você ainda não criou nem participa de nenhum projeto. Veja os <a href="#" onclick="mostrarAba(\'recomendados\');return false;">projetos recomendados</a>.</p>';
         return;
       }
-      area.innerHTML = '<ul class="lista">' + projetos.map((p) => {
-        const papel = p.dono_id === eu.id ? 'Dono' : ('Participante (' + escapeHtml(p.meu_status_participacao || '') + ')');
-        return itemProjeto(p, '<p class="muted">' + papel + ' · ' + escapeHtml(p.status) + '</p>');
-      }).join('') + '</ul>';
+      // Dono x participante bem visível (16 dez 2026): duas seções com
+      // título e selo colorido em cada projeto.
+      const meus = projetos.filter((p) => p.dono_id === eu.id);
+      const participo = projetos.filter((p) => p.dono_id !== eu.id);
+      const secao = (titulo, lista, selo) => lista.length
+        ? '<h2>' + titulo + '</h2><ul class="lista">' + lista.map((p) =>
+            itemProjeto(p, '<p>' + selo(p) + ' <span class="muted">' +
+              escapeHtml(p.status) + '</span></p>')).join('') + '</ul>'
+        : '';
+      area.innerHTML =
+        secao('Projetos que sou dono', meus,
+          () => '<span class="tag tag-dono">● Sou dono</span>') +
+        secao('Projetos que participo', participo,
+          (p) => '<span class="tag tag-participante">● Participo</span>');
     }
   } catch (e) {
     area.innerHTML = '';

@@ -656,3 +656,7 @@ button.bloco-itens-voz {
 }
 .legenda-remoto { margin: 0.4rem 0 0; font-size: 0.85rem; }
 .legenda-r { width: 1.3rem; height: 1.3rem; font-size: 0.7rem; vertical-align: middle; }
+
+/* Meus Projetos: dono x participante (16 dez 2026) */
+.tag-dono { background: var(--verde-escuro); color: var(--branco); }
+.tag-participante { background: var(--ambar-botao); color: var(--branco); }
