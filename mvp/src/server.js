@@ -16,6 +16,7 @@ const transcreverRoutes = require('./routes/transcrever');
 const publicoRoutes = require('./routes/publico');
 const enderecoRoutes = require('./routes/endereco');
 const notificacoesRoutes = require('./routes/notificacoes');
+const ttsRoutes = require('./routes/tts');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -36,6 +37,7 @@ app.use('/api/transcrever', transcreverRoutes);
 app.use('/api/publico', publicoRoutes);
 app.use('/api/endereco', enderecoRoutes);
 app.use('/api/notificacoes', notificacoesRoutes);
+app.use('/api/tts', ttsRoutes);
 
 // Imagens dos projetos (upload local; ver routes/projects.js).
 const pastaUploads = path.join(__dirname, '..', 'uploads');

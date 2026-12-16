@@ -80,11 +80,19 @@ function vozPtBR() {
 // falha de leitura já observada neste navegador).
 let ouvirDisponivel = null;
 let decisaoVozes = null; // o que a lista de vozes do navegador diz
+let vozServidor = null; // null = verificando, true/false depois (16 dez 2026)
 const TITULO_OUVIR_INDISPONIVEL = 'A leitura em voz em português não está disponível neste navegador. Ela funciona no Google Chrome.';
 
 // "Pode ouvir?" — uma decisão só, combinando Brave, registro local de
 // falha e a lista de vozes. Chamado sempre que uma dessas peças muda.
 function recalcularOuvir() {
+  // Voz gerada no servidor funciona em qualquer navegador: com ela
+  // ligada, o "Ouvir" fica disponível mesmo no Brave.
+  if (vozServidor === true) {
+    ouvirDisponivel = true;
+    atualizarBotoesOuvir();
+    return;
+  }
   if (ehBrave === true || registroLocal(CHAVE_OUVIR_FALHOU) || decisaoVozes === false) {
     ouvirDisponivel = false;
   } else if (ehBrave === null || decisaoVozes === null) {
@@ -137,9 +145,28 @@ function verificarVozOuvir() {
   setTimeout(umaVez, 1500);
 }
 
-function falar(texto) {
+let audioLeituraAtual = null;
+
+async function falar(texto) {
   const limpo = String(texto || '').trim();
   if (!limpo) return;
+  // Voz acolhedora do servidor primeiro; se falhar, voz do navegador.
+  if (vozServidor === true) {
+    try {
+      pararFala();
+      const resposta = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto: limpo }),
+      });
+      if (!resposta.ok) throw new Error('tts ' + resposta.status);
+      const url = URL.createObjectURL(await resposta.blob());
+      audioLeituraAtual = new Audio(url);
+      audioLeituraAtual.onended = () => URL.revokeObjectURL(url);
+      await audioLeituraAtual.play();
+      return;
+    } catch (e) { /* cai para a voz do navegador abaixo */ }
+  }
   if (!('speechSynthesis' in window) || ouvirDisponivel === false) {
     alert('A leitura em voz em português não está disponível neste navegador. Ela funciona no Google Chrome.');
     return;
@@ -162,7 +189,19 @@ function falar(texto) {
 }
 
 function pararFala() {
+  if (audioLeituraAtual) { audioLeituraAtual.pause(); audioLeituraAtual = null; }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
+async function verificarVozServidor() {
+  try {
+    const r = await fetch('/api/tts/config');
+    const dados = await r.json();
+    vozServidor = dados.habilitado === true;
+  } catch (e) {
+    vozServidor = false;
+  }
+  recalcularOuvir();
 }
 
 // Campos de lista (um item por linha ou separado por vírgula): o ditado
@@ -459,6 +498,7 @@ function ativarVozNosCampos() {
 
 detectarBrave();
 verificarVozOuvir();
+verificarVozServidor();
 
 document.addEventListener('DOMContentLoaded', () => {
   ativarVozNosCampos();
