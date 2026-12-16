@@ -83,6 +83,9 @@ function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
     'data-rotulo-ouvir="Ouvir os itens" style="display:none">🔊 Ouvir os itens</button>' +
     '</div>' +
     '<div class="chips" aria-live="polite"></div>' +
+    (permitirRemoto
+      ? '<p class="muted legenda-remoto"><span class="chip-remoto-btn ativo legenda-r">R</span> = pode ser feito à distância (remoto), sem estar no bairro. Toque no R do item para ligar ou desligar.</p>'
+      : '') +
     '<p class="muted extracao-aviso" aria-live="polite"></p>';
   bloco.appendChild(resto);
   if (typeof atualizarBotoesOuvir === 'function') atualizarBotoesOuvir();
@@ -114,7 +117,7 @@ function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
         (permitirRemoto
           ? '<button type="button" class="chip-remoto-btn' + (item.remoto ? ' ativo' : '') +
             '" data-remoto="' + i + '" aria-pressed="' + (item.remoto ? 'true' : 'false') +
-            '" title="Pode ser feito à distância, sem estar no bairro">Remoto</button>'
+            '" title="Remoto: pode ser feito à distância, sem estar no bairro" aria-label="Marcar como remoto">R</button>'
           : '') +
         '<button type="button" class="chip-remover" data-remover="' + i + '" aria-label="Remover ' + escapeHtml(item.texto) + '">×</button>' +
         '</span>';
