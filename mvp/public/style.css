@@ -638,7 +638,7 @@ button.bloco-itens-voz {
 /* Match remoto (16 dez 2026): botão R circular nos chips do projeto.
    Desligado = discreto; ligado = âmbar forte. */
 .chip { align-items: center; }
-.chip-remoto-btn {
+.chip .chip-remoto-btn {
   background: var(--branco);
   color: var(--muted);
   border: 1.5px solid var(--muted);
@@ -648,8 +648,8 @@ button.bloco-itens-voz {
   font-size: 0.85rem; font-weight: 700; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.chip-remoto-btn:hover { background: var(--verde-claro); }
-.chip-remoto-btn.ativo {
+.chip .chip-remoto-btn:hover { background: var(--verde-claro); }
+.chip .chip-remoto-btn.ativo {
   background: var(--ambar-botao);
   border-color: var(--ambar-botao);
   color: var(--branco);
