@@ -30,11 +30,14 @@ neste fluxo (o ID do cliente não é segredo: ele vai no botão).
    - Acesse https://console.cloud.google.com/apis/credentials
    - **+ CRIAR CREDENCIAIS → ID do cliente OAuth 2.0**
    - Tipo: **Aplicativo da Web**
-   - Em **Origens JavaScript autorizadas**, cadastre as origens onde a
-     plataforma roda no teste, por exemplo:
+   - Em **Origens JavaScript autorizadas**, cadastre somente:
      - `http://localhost:3000`
-     - `http://192.168.15.143:3000` (IP do Dell na rede local — ajuste
-       para o IP atual da máquina, se tiver mudado)
+     - O Google **não aceita endereço IP** como origem autorizada (o
+       campo fica inválido e o botão Criar desabilita) e só aceita
+       `http://` para `localhost`. Por isso o acesso pelo IP da rede
+       local no celular segue por e-mail e senha durante o piloto; o
+       login Google passa a funcionar em qualquer aparelho quando a
+       plataforma for hospedada com domínio e HTTPS.
    - Copie o **ID do cliente** (termina em `.apps.googleusercontent.com`).
 2. **No `.env` do Dell** (em `~/Projetos/prosperity/mvp`), acrescente:
    ```
@@ -55,7 +58,7 @@ neste fluxo (o ID do cliente não é segredo: ele vai no botão).
    ```
    (ou o comando que você já usa para subir o MVP no Dell).
 
-## Teste sugerido (no Dell e no celular)
+## Teste sugerido (no Dell; no celular, pelo IP, só e-mail e senha)
 
 1. Abrir **Entrar** — botão do Google visível e clicável.
 2. Entrar com a **conta Google que já tem cadastro por e-mail/senha**
@@ -77,6 +80,7 @@ neste fluxo (o ID do cliente não é segredo: ele vai no botão).
   citar o Google como provedor de autenticação). O rascunho atual não
   muda sozinho.
 - Origens autorizadas no Google Cloud precisam incluir o endereço final
-  quando a plataforma for hospedada (hoje: localhost e IP local do Dell).
+  quando a plataforma for hospedada (hoje: só `http://localhost:3000`;
+  o Google não aceita IP de rede local como origem).
 - Facebook/Instagram/X seguem fora: exigem cadastro de aplicativo e
   revisão de cada provedor. O Google foi o primeiro, como combinado.
