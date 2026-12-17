@@ -569,21 +569,31 @@ async function enviarAnexo() {
 }
 
 // Reduz a foto no navegador (lado maior até 1600px) para economizar
-// espaço e dados; se algo falhar, envia o arquivo original.
+// espaço e dados. O redimensionamento é pedido já na decodificação
+// (resizeWidth), para foto de câmera de celular (muitos megapixels)
+// não estourar a memória do aparelho ao abrir em tamanho cheio
+// (relato do Fernando em 17 dez 2026: "falta de memória" no celular).
 async function reduzirImagem(arquivo) {
+  let bitmap;
   try {
-    const bitmap = await createImageBitmap(arquivo);
+    bitmap = await createImageBitmap(arquivo, { resizeWidth: 1600, resizeQuality: 'high' });
+  } catch (e) {
+    bitmap = await createImageBitmap(arquivo);
+  }
+  try {
     const maiorLado = Math.max(bitmap.width, bitmap.height);
-    if (maiorLado <= 1600 && arquivo.size <= 1024 * 1024) return arquivo;
+    if (maiorLado <= 1600 && arquivo.size <= 1024 * 1024 &&
+        ['image/jpeg', 'image/png', 'image/webp'].includes(arquivo.type)) return arquivo;
     const escala = Math.min(1, 1600 / maiorLado);
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bitmap.width * escala);
     canvas.height = Math.round(bitmap.height * escala);
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-    return blob || arquivo;
-  } catch (e) {
-    return arquivo;
+    if (!blob) throw new Error('Não consegui preparar a foto neste aparelho.');
+    return blob;
+  } finally {
+    if (bitmap.close) bitmap.close();
   }
 }
 
@@ -615,36 +625,46 @@ document.getElementById('anexar-imagem').addEventListener('click', () => {
 });
 document.getElementById('anexar-camera').addEventListener('click', () => {
   fecharMenuAnexar();
+  // No computador, o atributo capture é ignorado e abre o seletor de
+  // arquivos; no celular, abre a câmera. O aviso abaixo garante que
+  // nunca fique um silêncio sem explicação (relato de 17 dez 2026).
+  mostrarErro('erro', 'Abrindo a câmera ou o seletor de fotos… se nada abrir, use "Enviar imagem".');
   document.getElementById('arquivo-camera').click();
 });
+
+// Um caminho só para foto da câmera e imagem da galeria, sempre com
+// retorno visível: preparando, pronta para enviar ou erro explicado.
+async function processarFoto(arquivo) {
+  if (!arquivo) return;
+  mostrarErro('erro', 'Preparando a foto…');
+  try {
+    const reduzida = await reduzirImagem(arquivo);
+    if (reduzida.size > 5 * 1024 * 1024) {
+      mostrarErro('erro', 'A foto é muito grande. O limite é 5 MB.');
+      return;
+    }
+    cancelarAnexo();
+    anexoPendente = {
+      arquivo: reduzida,
+      tipo: 'imagem',
+      nomeArquivo: reduzida.type === 'image/jpeg' ? 'foto.jpg' : (arquivo.name || 'foto.jpg'),
+      urlPrevia: URL.createObjectURL(reduzida),
+    };
+    mostrarErro('erro', '');
+    mostrarAnexoPendente();
+  } catch (e) {
+    mostrarErro('erro', 'Não consegui preparar esta foto neste aparelho. Tente "Enviar imagem" com uma foto da galeria (JPG, PNG ou WebP).');
+  }
+}
 document.getElementById('arquivo-camera').addEventListener('change', (e) => {
-  // Mesmo fluxo da imagem da galeria (anexoPendente).
-  const entradaFoto = document.getElementById('arquivo-foto');
-  entradaFoto.files = e.target.files;
-  e.target.value = '';
-  entradaFoto.dispatchEvent(new Event('change'));
-});
-document.getElementById('arquivo-foto').addEventListener('change', async (e) => {
   const arquivo = e.target.files[0];
   e.target.value = '';
-  if (!arquivo) return;
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(arquivo.type)) {
-    mostrarErro('erro', 'A foto precisa ser JPG, PNG ou WebP.');
-    return;
-  }
-  const reduzida = await reduzirImagem(arquivo);
-  if (reduzida.size > 5 * 1024 * 1024) {
-    mostrarErro('erro', 'A foto é muito grande. O limite é 5 MB.');
-    return;
-  }
-  cancelarAnexo();
-  anexoPendente = {
-    arquivo: reduzida,
-    tipo: 'imagem',
-    nomeArquivo: reduzida.type === 'image/jpeg' ? 'foto.jpg' : arquivo.name,
-    urlPrevia: URL.createObjectURL(reduzida),
-  };
-  mostrarAnexoPendente();
+  processarFoto(arquivo);
+});
+document.getElementById('arquivo-foto').addEventListener('change', (e) => {
+  const arquivo = e.target.files[0];
+  e.target.value = '';
+  processarFoto(arquivo);
 });
 
 // Gravação de voz com MediaRecorder (até 3 minutos).
