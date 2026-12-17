@@ -213,6 +213,20 @@ button.perigo-secundario, .btn.perigo-secundario {
   border: 1.5px solid var(--perigo-borda);
 }
 button.perigo-secundario:hover, .btn.perigo-secundario:hover { background: var(--perigo-fundo); }
+/* Botões de ação redondos com ícone + rótulo curto (17 dez 2026,
+   pedido do Fernando inspirado no WhatsApp, com rótulo para não virar
+   adivinhação): pílula, ícone grande, alvo mínimo de 48px. O texto
+   continua sendo o textContent que voz.js/projeto.html trocam
+   ('🎙 Falar', '⏹ Parar de gravar', '🔊 Ouvir'...). */
+button.voz-btn, button.botao-icone,
+button[data-falar], button[data-ouvir-itens] {
+  border-radius: 999px;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0.55rem 1.1rem;
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
 button.voz-btn { margin-top: 0.4rem; margin-left: 0.4rem; }
 button.voz-btn.ouvindo { background: var(--erro); color: var(--branco); border-color: var(--erro); }
 /* Desabilitado bem claro (ex.: Salvar alterações sem nada alterado):
@@ -357,8 +371,10 @@ input[type="file"] {
 button.bloco-itens-voz {
   margin: 0;
   flex: 0 0 auto;
-  align-self: stretch;
-  padding: 0.6rem 0.8rem;
+  align-self: center;
+  min-height: 56px;
+  min-width: 56px;
+  padding: 0.6rem 1rem;
   white-space: nowrap;
 }
 .extracao-acoes { margin-top: 0.5rem; }
@@ -405,6 +421,35 @@ button.bloco-itens-voz {
 }
 .chat-acoes button { margin: 0; padding: 0.7rem 0.6rem; min-height: 48px; width: 100%; }
 .chat-acoes .chat-enviar { grid-column: 1 / -1; font-weight: 700; }
+.chat-acoes .botao-icone { width: 100%; }
+.anexar-wrap { position: relative; }
+.anexar-wrap > button { width: 100%; }
+.anexar-menu {
+  position: absolute;
+  bottom: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 20;
+  min-width: 220px;
+  background: var(--branco);
+  border: 1.5px solid var(--borda);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  padding: 0.4rem;
+}
+.anexar-menu button {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  min-height: 48px;
+  background: var(--branco);
+  color: var(--verde-texto);
+  border: none;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 1rem;
+}
+.anexar-menu button:hover:not(:disabled) { background: var(--verde-claro); }
 .chat-imagem {
   display: block;
   max-width: 320px;

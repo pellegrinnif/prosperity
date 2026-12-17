@@ -53,10 +53,10 @@
       <textarea id="editar-descricao" required></textarea>
       <div id="endereco"></div>
       <label for="habilidades_necessarias">Habilidades necessárias</label>
-      <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
+      <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir.</p>
       <textarea id="habilidades_necessarias"></textarea>
       <label for="recursos_necessarios">Recursos necessários</label>
-      <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
+      <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir.</p>
       <textarea id="recursos_necessarios"></textarea>
       <button type="submit" id="btn-salvar-edicao" disabled>Salvar alterações</button>
     </form>
@@ -108,9 +108,18 @@
       <label for="nova-mensagem">Mensagem</label>
       <textarea id="nova-mensagem" rows="2" data-sem-voz="1" placeholder="Escreva sua mensagem…"></textarea>
       <div class="chat-acoes" id="chat-acoes">
-        <button type="button" class="secundario" id="btn-gravar">🎙 Gravar voz</button>
-        <button type="button" class="secundario" id="btn-foto">📷 Enviar foto</button>
+        <button type="button" class="secundario botao-icone" id="btn-gravar" aria-label="Gravar mensagem de voz">🎙 Gravar voz</button>
+        <div class="anexar-wrap">
+          <button type="button" class="secundario botao-icone" id="btn-anexar" aria-label="Anexar" aria-haspopup="true" aria-expanded="false">📎 Anexar</button>
+          <div class="anexar-menu" id="anexar-menu" role="menu" style="display:none">
+            <button type="button" role="menuitem" id="anexar-camera">📷 Tirar foto</button>
+            <button type="button" role="menuitem" id="anexar-imagem">🖼 Enviar imagem</button>
+            <button type="button" role="menuitem" disabled title="Em breve">📄 Documento <span class="muted">(em breve)</span></button>
+            <button type="button" role="menuitem" disabled title="Em breve">🎬 Vídeo <span class="muted">(em breve)</span></button>
+          </div>
+        </div>
         <input id="arquivo-foto" type="file" accept="image/jpeg,image/png,image/webp" style="display:none">
+        <input id="arquivo-camera" type="file" accept="image/*" capture="environment" style="display:none">
         <button type="submit" class="chat-enviar">Enviar</button>
       </div>
       <p class="muted">Escreva sua mensagem, envie uma foto ou grave uma mensagem de voz (até 3 minutos). Só quem participa do projeto vê a conversa.</p>
@@ -423,6 +432,8 @@ document.getElementById('form-editar').addEventListener('submit', async (e) => {
   }
   try {
     const endereco = campoEndereco.obter();
+    const hab = await blocoHabilidades.obterOrganizado();
+    const rec = await blocoRecursos.obterOrganizado();
     await api('/projects/' + id, {
       method: 'PUT',
       body: JSON.stringify({
@@ -435,10 +446,10 @@ document.getElementById('form-editar').addEventListener('submit', async (e) => {
         uf: endereco.uf,
         latitude: endereco.latitude,
         longitude: endereco.longitude,
-        habilidades_necessarias: blocoHabilidades.obter().itens,
-        habilidades_necessarias_texto: blocoHabilidades.obter().texto,
-        recursos_necessarios: blocoRecursos.obter().itens,
-        recursos_necessarios_texto: blocoRecursos.obter().texto,
+        habilidades_necessarias: hab.itens,
+        habilidades_necessarias_texto: hab.texto,
+        recursos_necessarios: rec.itens,
+        recursos_necessarios_texto: rec.texto,
       }),
     });
     document.getElementById('editar-ok').textContent =
@@ -576,8 +587,42 @@ async function reduzirImagem(arquivo) {
   }
 }
 
-document.getElementById('btn-foto').addEventListener('click', () => {
+// Anexar (17 dez 2026): clipe estilo WhatsApp abre submenu — tirar foto
+// com a câmera do aparelho ou enviar imagem da galeria. Documento e
+// vídeo aparecem desabilitados ("em breve"): o backend hoje só aceita
+// imagem/áudio e vídeo é etapa posterior já decidida.
+const btnAnexar = document.getElementById('btn-anexar');
+const menuAnexar = document.getElementById('anexar-menu');
+function fecharMenuAnexar() {
+  menuAnexar.style.display = 'none';
+  btnAnexar.setAttribute('aria-expanded', 'false');
+}
+btnAnexar.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const aberto = menuAnexar.style.display !== 'none';
+  menuAnexar.style.display = aberto ? 'none' : 'block';
+  btnAnexar.setAttribute('aria-expanded', aberto ? 'false' : 'true');
+});
+document.addEventListener('click', (e) => {
+  if (!menuAnexar.contains(e.target)) fecharMenuAnexar();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') fecharMenuAnexar();
+});
+document.getElementById('anexar-imagem').addEventListener('click', () => {
+  fecharMenuAnexar();
   document.getElementById('arquivo-foto').click();
+});
+document.getElementById('anexar-camera').addEventListener('click', () => {
+  fecharMenuAnexar();
+  document.getElementById('arquivo-camera').click();
+});
+document.getElementById('arquivo-camera').addEventListener('change', (e) => {
+  // Mesmo fluxo da imagem da galeria (anexoPendente).
+  const entradaFoto = document.getElementById('arquivo-foto');
+  entradaFoto.files = e.target.files;
+  e.target.value = '';
+  entradaFoto.dispatchEvent(new Event('change'));
 });
 document.getElementById('arquivo-foto').addEventListener('change', async (e) => {
   const arquivo = e.target.files[0];

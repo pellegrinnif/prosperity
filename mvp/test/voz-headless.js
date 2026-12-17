@@ -33,8 +33,9 @@ function fakeCampo(id, tag, valor, lista, blocoItens, semVoz) {
     disabled: false,
     readOnly: false,
     botoes: [],
+    eventos: [],
     insertAdjacentElement(_pos, el) { this.botoes.push(el); },
-    dispatchEvent() {},
+    dispatchEvent(ev) { this.eventos.push(ev && ev.type); },
     focus() {},
   };
 }
@@ -67,7 +68,8 @@ const sandbox = {
     addEventListener(ev, fn) { (ouvintes[ev] = ouvintes[ev] || []).push(fn); },
   },
   MutationObserver: class { observe() {} },
-  Event: class { constructor() {} },
+  Event: class { constructor(type) { this.type = type; } },
+  CustomEvent: class { constructor(type) { this.type = type; } },
   alert: () => {},
 };
 sandbox.window.SpeechRecognition = class {
@@ -121,9 +123,12 @@ function ditar(campo, transcricao) {
 }
 
 // 2. Caixa do bloco único: ditado entra como texto livre, juntado com
-// espaço e sem quebrar nas vírgulas (quem separa é o Organizar).
+// espaço e sem quebrar nas vírgulas (quem separa é a organização
+// automática do extracao.js, disparada pelo evento pp-texto-falado).
 sandbox.inserirTextoFalado(campos[0], 'e fazer alvenaria, também cozinho');
 assert.strictEqual(campos[0].value, 'eu sei pintar e fazer alvenaria, também cozinho');
+assert.ok(campos[0].eventos.includes('pp-texto-falado'),
+  'texto falado deve disparar pp-texto-falado (gatilho da organização automática)');
 assert.strictEqual(sandbox.rotuloBotaoFalar(campos[0]), '🎙 Falar');
 assert.strictEqual(sandbox.rotuloBotaoGravar(campos[0]), '🎙 Gravar');
 

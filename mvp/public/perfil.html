@@ -33,11 +33,11 @@
     <div id="endereco"></div>
 
     <label for="habilidades">O que você sabe e gosta de fazer</label>
-    <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens antes de salvar.</p>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir antes de salvar.</p>
     <textarea id="habilidades" rows="4"></textarea>
 
     <label for="recursos">Recursos que você pode oferecer</label>
-    <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens antes de salvar.</p>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir antes de salvar.</p>
     <textarea id="recursos" rows="4"></textarea>
 
     <button type="submit" id="btn-salvar-perfil" disabled>Salvar perfil</button>
@@ -215,6 +215,8 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
   document.getElementById('ok').textContent = '';
   const endereco = campoEndereco.obter();
   try {
+    const hab = await blocoHabilidades.obterOrganizado();
+    const rec = await blocoRecursos.obterOrganizado();
     await api('/users/me', {
       method: 'PUT',
       body: JSON.stringify({
@@ -227,10 +229,10 @@ document.getElementById('form-perfil').addEventListener('submit', async (e) => {
         uf: endereco.uf,
         latitude: endereco.latitude,
         longitude: endereco.longitude,
-        habilidades: blocoHabilidades.obter().itens,
-        habilidades_texto: blocoHabilidades.obter().texto,
-        recursos: blocoRecursos.obter().itens,
-        recursos_texto: blocoRecursos.obter().texto,
+        habilidades: hab.itens,
+        habilidades_texto: hab.texto,
+        recursos: rec.itens,
+        recursos_texto: rec.texto,
       }),
     });
     document.getElementById('ok').textContent = 'Perfil salvo.';

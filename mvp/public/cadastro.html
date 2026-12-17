@@ -45,11 +45,11 @@
     <div id="endereco"></div>
 
     <label for="habilidades">O que você sabe e gosta de fazer</label>
-    <p class="ajuda">Muitas iniciativas precisam exatamente do que você já sabe — às vezes sem saber que você está por perto. Vale profissão e também o que você faz por gosto. Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
+    <p class="ajuda">Muitas iniciativas precisam exatamente do que você já sabe — às vezes sem saber que você está por perto. Vale profissão e também o que você faz por gosto. Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir.</p>
     <textarea id="habilidades"></textarea>
 
     <label for="recursos">Recursos que você pode oferecer</label>
-    <p class="ajuda">Tempo, conhecimento, ferramentas, apoio, experiência — o que você pode ceder, doar ou compartilhar. Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
+    <p class="ajuda">Tempo, conhecimento, ferramentas, apoio, experiência — o que você pode ceder, doar ou compartilhar. Conte do seu jeito, escrevendo ou falando, ou um item por linha; os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir.</p>
     <textarea id="recursos"></textarea>
 
     <h3>Consentimentos</h3>
@@ -131,6 +131,8 @@ document.getElementById('form-cadastro').addEventListener('submit', async (e) =>
   mostrarErro('erro', '');
   const endereco = campoEndereco.obter();
   try {
+    const hab = await blocoHabilidades.obterOrganizado();
+    const rec = await blocoRecursos.obterOrganizado();
     const { token } = await api('/auth/register', {
       method: 'POST',
       body: JSON.stringify({
@@ -145,10 +147,10 @@ document.getElementById('form-cadastro').addEventListener('submit', async (e) =>
         uf: endereco.uf,
         latitude: endereco.latitude === null ? undefined : endereco.latitude,
         longitude: endereco.longitude === null ? undefined : endereco.longitude,
-        habilidades: blocoHabilidades.obter().itens,
-        habilidades_texto: blocoHabilidades.obter().texto,
-        recursos: blocoRecursos.obter().itens,
-        recursos_texto: blocoRecursos.obter().texto,
+        habilidades: hab.itens,
+        habilidades_texto: hab.texto,
+        recursos: rec.itens,
+        recursos_texto: rec.texto,
         consentimentos: {
           termo_uso: chkTermo.checked,
           localizacao: document.getElementById('c-localizacao').checked,

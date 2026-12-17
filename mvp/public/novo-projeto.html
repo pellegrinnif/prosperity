@@ -29,10 +29,10 @@
     <p class="muted">Uma foto do lugar ou da ideia ajuda as pessoas a reconhecer o projeto. Se não escolher nenhuma, mostramos uma imagem padrão. Evite fotos com pessoas sem a autorização delas.</p>
     <div id="endereco"></div>
     <label for="habilidades_necessarias">Habilidades necessárias</label>
-    <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Depois toque em ✨ Organizar e confira os itens.</p>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando no botão 🎙 ao lado da caixa — ou digite um item por linha, ou separados por vírgulas. Os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir.</p>
     <textarea id="habilidades_necessarias"></textarea>
     <label for="recursos_necessarios">Recursos necessários</label>
-    <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; depois toque em ✨ Organizar e confira os itens.</p>
+    <p class="ajuda">Conte do seu jeito, escrevendo ou falando, ou um item por linha; os itens são organizados automaticamente — ao falar, ao sair da caixa ou ao salvar. É só conferir.</p>
     <textarea id="recursos_necessarios"></textarea>
     <button type="submit">Criar projeto</button>
   </form>
@@ -81,10 +81,12 @@ document.getElementById('form-projeto').addEventListener('submit', async (e) => 
     if (endereco.uf) dados.append('uf', endereco.uf);
     if (endereco.latitude !== null) dados.append('latitude', endereco.latitude);
     if (endereco.longitude !== null) dados.append('longitude', endereco.longitude);
-    dados.append('habilidades_necessarias', JSON.stringify(blocoHabilidades.obter().itens));
-    dados.append('habilidades_necessarias_texto', blocoHabilidades.obter().texto);
-    dados.append('recursos_necessarios', JSON.stringify(blocoRecursos.obter().itens));
-    dados.append('recursos_necessarios_texto', blocoRecursos.obter().texto);
+    const hab = await blocoHabilidades.obterOrganizado();
+    const rec = await blocoRecursos.obterOrganizado();
+    dados.append('habilidades_necessarias', JSON.stringify(hab.itens));
+    dados.append('habilidades_necessarias_texto', hab.texto);
+    dados.append('recursos_necessarios', JSON.stringify(rec.itens));
+    dados.append('recursos_necessarios_texto', rec.texto);
     const arquivoImagem = document.getElementById('imagem').files[0];
     if (arquivoImagem) dados.append('imagem', arquivoImagem);
     const { projeto } = await api('/projects', { method: 'POST', body: dados });

@@ -6,19 +6,25 @@
 // é uma caixa só, com este procedimento:
 //   1. a pessoa descreve por texto ou por voz (botão 🎙 à direita da
 //      caixa; se for voz, o ditado/transcrição cai na caixa);
-//   2. toca em ✨ Organizar e o sistema propõe os itens como chips
-//      editáveis/removíveis (com CBO/categoria), para conferir e ajustar;
+//   2. os itens são organizados automaticamente (17 dez 2026, sem botão
+//      Organizar): quando texto falado cai na caixa, quando a pessoa sai
+//      da caixa com texto alterado e, no limite, ao salvar — e viram
+//      chips editáveis/removíveis (com CBO/categoria), para conferir;
 //   3. ao salvar, a tela envia o texto original da caixa E os itens.
 // Digitar item a item continua valendo: um item por linha ou separados
-// por vírgulas, e o Organizar devolve o mesmo conjunto de chips. Se a
-// pessoa salvar sem organizar, os itens saem da separação por
-// linha/vírgula da própria caixa (nada se perde).
+// por vírgulas. Edições manuais dos chips (remover/corrigir/remoto)
+// nunca são desfeitas por reorganização: só se reorganiza quando o
+// texto da caixa mudou desde a última organização, e a flag remoto de
+// itens com o mesmo texto é preservada. Se a organização falhar (rede),
+// os itens saem da separação por linha/vírgula da caixa (nada se perde
+// e o salvar nunca trava).
 //
 // Uso nas telas:
 //   const bloco = ativarBlocoItens({ campoId: 'habilidades',
 //     tipo: 'habilidades', exemplo: 'Ex.: ...' });
 //   bloco.definir({ texto, itens });   // ao reabrir perfil/edição
-//   const { texto, itens } = bloco.obter();  // ao salvar
+//   const { texto, itens } = await bloco.obterOrganizado();  // ao salvar
+//   bloco.obter();  // síncrono, sem organizar (vigia de alterações)
 // `itens` em definir() pode ser lista de textos ou de objetos
 // { texto, cbo_codigo, cbo_titulo } / { texto, categoria }.
 
@@ -75,7 +81,6 @@ function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
   const resto = document.createElement('div');
   resto.innerHTML =
     '<div class="extracao-acoes">' +
-    '<button type="button" class="secundario" data-acao="organizar">✨ Organizar</button> ' +
     // data-ouvir-itens + data-rotulo-ouvir colocam este botão sob a
     // mesma detecção dos demais "Ouvir" (voz.js): no Brave ele nasce
     // desabilitado com o rótulo honesto, como nas outras telas.
@@ -151,40 +156,56 @@ function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
     });
   }
 
-  // Se a pessoa mexer na caixa depois de organizar, os chips podem não
-  // refletir mais o texto: avisa para organizar de novo. Ao salvar sem
-  // organizar de novo, valem os itens da separação linha/vírgula.
+  // Organização automática (17 dez 2026): sem botão Organizar. Roda
+  // quando texto falado cai na caixa, quando a pessoa sai da caixa com
+  // texto alterado e ao salvar (obterOrganizado). Só reorganiza se o
+  // texto mudou desde a última organização — edições manuais dos chips
+  // (remover/corrigir/remoto) nunca são desfeitas por cima.
+  let organizando = null; // promessa da organização em curso, se houver
+
+  async function organizarSeMudou() {
+    const texto = campo.value.trim();
+    if (!texto || texto === textoOrganizado) return;
+    if (organizando) { await organizando; return organizarSeMudou(); }
+    aviso.textContent = 'Organizando…';
+    organizando = (async () => {
+      try {
+        const { itens: propostos, fonte } = await api('/extrair', {
+          method: 'POST',
+          body: JSON.stringify({ texto, tipo }),
+        });
+        // Preserva a flag remoto de itens que já existiam com o mesmo texto.
+        const remotosAntes = new Set(itens.filter((i) => i.remoto).map((i) => i.texto));
+        itens = (propostos || []).map((item) =>
+          remotosAntes.has(item.texto) ? { ...item, remoto: true } : item);
+        textoOrganizado = texto;
+        renderizarChips();
+        aviso.textContent = itens.length
+          ? 'Confira os itens abaixo — toque num item para corrigir, ou no × para remover. ' +
+            (fonte === 'ia' ? 'Organizado com ajuda de IA.' : 'Organizado automaticamente.')
+          : 'Não encontrei itens nesse texto. Tente contar de outro jeito, ou digite um item por linha.';
+      } catch (e) {
+        // Falha de rede/IA não trava nada: os chips antigos ficam e, ao
+        // salvar, valem os itens da separação linha/vírgula da caixa.
+        aviso.textContent = 'Não consegui organizar agora — ao salvar, os itens saem do texto da caixa. ' + e.message;
+      } finally {
+        organizando = null;
+      }
+    })();
+    await organizando;
+  }
+
+  // Se a pessoa mexer na caixa depois de organizar, avisa que os itens
+  // serão atualizados sozinhos (ao sair da caixa ou ao salvar).
   campo.addEventListener('input', () => {
     if (itens.length && textoOrganizado !== null && campo.value.trim() !== textoOrganizado) {
-      aviso.textContent = 'Você alterou o texto — toque em ✨ Organizar para atualizar os itens.';
+      aviso.textContent = 'Você alterou o texto — os itens serão atualizados ao sair da caixa ou ao salvar.';
     }
   });
-
-  resto.querySelector('[data-acao="organizar"]').addEventListener('click', async () => {
-    const texto = campo.value.trim();
-    aviso.textContent = '';
-    if (!texto) {
-      aviso.textContent = 'Escreva ou dite um texto primeiro — do seu jeito, sem se preocupar com vírgulas.';
-      campo.focus();
-      return;
-    }
-    aviso.textContent = 'Organizando…';
-    try {
-      const { itens: propostos, fonte } = await api('/extrair', {
-        method: 'POST',
-        body: JSON.stringify({ texto, tipo }),
-      });
-      itens = propostos || [];
-      textoOrganizado = texto;
-      renderizarChips();
-      aviso.textContent = itens.length
-        ? 'Confira os itens abaixo — toque num item para corrigir, ou no × para remover. ' +
-          (fonte === 'ia' ? 'Organizado com ajuda de IA.' : 'Organizado automaticamente.')
-        : 'Não encontrei itens nesse texto. Tente contar de outro jeito, ou digite um item por linha.';
-    } catch (e) {
-      aviso.textContent = e.message;
-    }
-  });
+  // Saiu da caixa com texto alterado: organiza.
+  campo.addEventListener('change', () => { organizarSeMudou(); });
+  // Texto falado caiu na caixa (voz.js): organiza na hora.
+  campo.addEventListener('pp-texto-falado', () => { organizarSeMudou(); });
 
   botaoOuvirItens.addEventListener('click', () => {
     if (!itens.length) return;
@@ -220,6 +241,13 @@ function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
               : itens.map((i) => i.texto))
           : campoParaLista(texto),
       };
+    },
+    // Ao salvar: organiza primeiro se o texto mudou (esperando a IA) e
+    // devolve o mesmo formato de obter(). Nunca rejeita: se a
+    // organização falhar, obter() cai na separação linha/vírgula.
+    async obterOrganizado() {
+      try { await organizarSeMudou(); } catch (e) { /* obter() resolve */ }
+      return apiBloco.obter();
     },
   };
   blocosItens[campoId] = apiBloco;

@@ -209,7 +209,9 @@ async function verificarVozServidor() {
 // A lista é explícita (data-lista="1" no HTML) com os ids conhecidos como
 // reserva. Exceção: a caixa do bloco único de habilidades/recursos
 // (data-bloco-itens="1", 13 dez 2026) recebe o ditado como texto livre,
-// acrescentado com espaço — quem separa em itens é o botão Organizar.
+// acrescentado com espaço — quem separa em itens é a organização
+// automática do bloco (extracao.js), disparada pelo evento
+// 'pp-texto-falado' que inserirTextoFalado emite no campo.
 const CAMPOS_LISTA = new Set([
   'habilidades', 'recursos',
   'habilidades_necessarias', 'recursos_necessarios',
@@ -250,6 +252,11 @@ function inserirTextoFalado(campo, texto) {
     campo.value += separador + limpo;
   }
   campo.dispatchEvent(new Event('input', { bubbles: true }));
+  // Avisa o bloco de habilidades/recursos (extracao.js) que texto falado
+  // caiu na caixa: é o gatilho da organização automática, sem botão.
+  if (typeof CustomEvent !== 'undefined') {
+    campo.dispatchEvent(new CustomEvent('pp-texto-falado', { bubbles: true }));
+  }
   campo.focus();
 }
 
