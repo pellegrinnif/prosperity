@@ -536,7 +536,9 @@ function mostrarAnexoPendente() {
   area.style.display = 'block';
   area.innerHTML =
     (anexoPendente.tipo === 'imagem'
-      ? '<img class="previa-imagem" src="' + anexoPendente.urlPrevia + '" alt="Prévia da foto a enviar">'
+      ? (anexoPendente.urlPrevia
+          ? '<img class="previa-imagem" src="' + anexoPendente.urlPrevia + '" alt="Prévia da foto a enviar">'
+          : '<p>📷 Foto pronta para enviar (' + Math.max(1, Math.round(anexoPendente.arquivo.size / 1024 / 1024)) + ' MB)</p>')
       : '<audio controls src="' + anexoPendente.urlPrevia + '"></audio>' +
         ' <span class="muted">🎙 ' + formatarDuracao(anexoPendente.duracaoSeg) + '</span>') +
     '<div><button type="button" onclick="enviarAnexo()">Enviar ' + (anexoPendente.tipo === 'imagem' ? 'foto' : 'mensagem de voz') + '</button> ' +
@@ -636,13 +638,30 @@ document.getElementById('anexar-camera').addEventListener('click', () => {
 // retorno visível: preparando, pronta para enviar ou erro explicado.
 async function processarFoto(arquivo) {
   if (!arquivo) return;
+  if (arquivo.size > 15 * 1024 * 1024) {
+    mostrarErro('erro', 'A foto é muito grande. O limite é 15 MB.');
+    return;
+  }
+  // Foto grande de câmera: NÃO decodificar no aparelho. Mesmo pedindo
+  // redimensionamento na abertura, alguns celulares estouram a memória
+  // (relato do Fernando em 17 dez 2026, persistiu após o e5f4940).
+  // Anexa o arquivo original, sem prévia decodificada; quem exibe é o
+  // chat, com a imagem já no servidor.
+  if (arquivo.size > 2.5 * 1024 * 1024) {
+    cancelarAnexo();
+    anexoPendente = {
+      arquivo,
+      tipo: 'imagem',
+      nomeArquivo: arquivo.name || 'foto.jpg',
+      urlPrevia: null,
+    };
+    mostrarErro('erro', '');
+    mostrarAnexoPendente();
+    return;
+  }
   mostrarErro('erro', 'Preparando a foto…');
   try {
     const reduzida = await reduzirImagem(arquivo);
-    if (reduzida.size > 5 * 1024 * 1024) {
-      mostrarErro('erro', 'A foto é muito grande. O limite é 5 MB.');
-      return;
-    }
     cancelarAnexo();
     anexoPendente = {
       arquivo: reduzida,

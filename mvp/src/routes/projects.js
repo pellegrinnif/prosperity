@@ -118,14 +118,16 @@ async function classificarProjeto(projetoId, hab, rec) {
 // fica em midia-chat/, pasta NUNCA servida estaticamente. O arquivo só é
 // entregue pela rota autenticada GET /:id/messages/:messageId/media,
 // para o dono e os participantes aprovados do projeto.
-// Limites: imagem JPG/PNG/WebP até 5 MB; áudio (webm/ogg/mp4/m4a/mp3,
+// Limites: imagem JPG/PNG/WebP até 15 MB (foto de câmera vai sem
+// decodificar no aparelho, para não estourar a memória do celular);
+// áudio (webm/ogg/mp4/m4a/mp3,
 // formatos do MediaRecorder do navegador) até 10 MB e 3 minutos.
 const PASTA_MIDIA_CHAT = path.join(__dirname, '..', '..', 'midia-chat');
 fs.mkdirSync(PASTA_MIDIA_CHAT, { recursive: true });
 const TIPOS_MIDIA_CHAT = {
-  'image/jpeg': { tipo: 'imagem', extensao: '.jpg', limite: 5 * 1024 * 1024 },
-  'image/png': { tipo: 'imagem', extensao: '.png', limite: 5 * 1024 * 1024 },
-  'image/webp': { tipo: 'imagem', extensao: '.webp', limite: 5 * 1024 * 1024 },
+  'image/jpeg': { tipo: 'imagem', extensao: '.jpg', limite: 15 * 1024 * 1024 },
+  'image/png': { tipo: 'imagem', extensao: '.png', limite: 15 * 1024 * 1024 },
+  'image/webp': { tipo: 'imagem', extensao: '.webp', limite: 15 * 1024 * 1024 },
   'audio/webm': { tipo: 'audio', extensao: '.webm', limite: 10 * 1024 * 1024 },
   'audio/ogg': { tipo: 'audio', extensao: '.ogg', limite: 10 * 1024 * 1024 },
   'audio/mp4': { tipo: 'audio', extensao: '.m4a', limite: 10 * 1024 * 1024 },
@@ -143,7 +145,7 @@ const uploadMidiaChat = multer({
       cb(null, nome);
     },
   }),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => {
     const mimeBase = String(file.mimetype || '').split(';')[0].trim();
     if (TIPOS_MIDIA_CHAT[mimeBase]) return cb(null, true);
@@ -157,7 +159,7 @@ function receberMidiaChat(req, res, next) {
   uploadMidiaChat(req, res, (err) => {
     if (!err) return next();
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ erro: 'O arquivo é muito grande. Imagem: até 5 MB. Mensagem de voz: até 10 MB e 3 minutos.' });
+      return res.status(400).json({ erro: 'O arquivo é muito grande. Imagem: até 15 MB. Mensagem de voz: até 10 MB e 3 minutos.' });
     }
     return res.status(err.status || 400).json({
       erro: err.message || 'Não consegui receber o arquivo. Tente de novo.',
@@ -948,7 +950,7 @@ router.post('/:id/messages', autenticar, receberMidiaChat, async (req, res) => {
       apagarArquivoMidiaChat(arquivo.filename);
       return res.status(400).json({
         erro: infoTipo.tipo === 'imagem'
-          ? 'A imagem é muito grande. O limite é 5 MB.'
+          ? 'A imagem é muito grande. O limite é 15 MB.'
           : 'A mensagem de voz é muito grande. O limite é 10 MB e 3 minutos.',
       });
     }
