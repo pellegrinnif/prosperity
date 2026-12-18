@@ -14,6 +14,7 @@ const { normalizarLista, parseLista, textoOriginal } = require('../utils/normali
 const { sincronizarClassificacoesProjeto } = require('../utils/cbo');
 const { sincronizarCategorias } = require('../utils/recursos');
 const { pontuarMatch } = require('../utils/match');
+const { gerarEmbedding, cosseno, garantirEmbeddingProjeto } = require('../utils/embeddings');
 const {
   sanitizarEndereco, salvarEndereco, localizacaoCurta,
   latitudeValida, longitudeValida,
@@ -204,7 +205,11 @@ async function buscarProjeto(id) {
 // recomendados e detalhe para quem não é dono mostram só o resumo
 // (localizacao_texto: bairro, cidade/UF) — nunca rua e número.
 function semEnderecoExato(projeto) {
-  if (projeto) delete projeto.endereco_texto;
+  if (projeto) {
+    delete projeto.endereco_texto;
+    delete projeto.embedding;
+    delete projeto.embedding_texto_hash;
+  }
   return projeto;
 }
 
@@ -238,10 +243,8 @@ router.get('/', async (req, res) => {
       params.push(valor);
       sql += trecho.replace('?', '$' + params.length);
     };
-    if (q) {
-      params.push(`%${q}%`);
-      sql += ` AND (p.titulo ILIKE $${params.length} OR p.descricao ILIKE $${params.length})`;
-    }
+    // Com texto de busca, tentamos a busca por significado mais abaixo;
+    // o filtro literal só entra se a IA não responder (fallback).
     if (uf) cond(' AND p.uf ILIKE ?', uf);
     if (cidade) cond(' AND p.cidade ILIKE ?', cidade);
     if (bairro) cond(' AND p.bairro ILIKE ?', bairro);
@@ -250,7 +253,30 @@ router.get('/', async (req, res) => {
                          WHERE h ILIKE ?)`, `%${habilidade}%`);
     }
     sql += ' ORDER BY p.criado_em DESC';
-    const r = await db.query(sql, params);
+    let r = await db.query(sql, params);
+    let buscaInteligente = false;
+    if (q) {
+      const vetorBusca = await gerarEmbedding(q, 'RETRIEVAL_QUERY');
+      if (vetorBusca) {
+        buscaInteligente = true;
+        const pontuados = [];
+        for (const projeto of r.rows.slice(0, 200)) {
+          const vetor = await garantirEmbeddingProjeto(db, projeto);
+          pontuados.push({ projeto, afinidade: vetor ? cosseno(vetorBusca, vetor) : 0 });
+        }
+        pontuados.sort((a, b) => b.afinidade - a.afinidade);
+        const melhor = pontuados.length ? pontuados[0].afinidade : 0;
+        const corte = Math.max(0.45, melhor - 0.25);
+        r = { rows: pontuados.filter((x) => x.afinidade >= corte)
+          .map((x) => ({ ...x.projeto, afinidade: Number(x.afinidade.toFixed(3)) })) };
+      } else {
+        // Fallback literal: título ou descrição contendo o texto.
+        const termo = q.toLowerCase();
+        r = { rows: r.rows.filter((projeto) =>
+          (projeto.titulo || '').toLowerCase().includes(termo) ||
+          (projeto.descricao || '').toLowerCase().includes(termo)) };
+      }
+    }
     // Opções dos filtros, a partir dos projetos ativos (sem endereço exato).
     let opcoes = { ufs: [], cidades: [], bairros: [] };
     try {
@@ -261,7 +287,7 @@ router.get('/', async (req, res) => {
       const unicos = (campo) => [...new Set(o.rows.map((x) => x[campo]).filter(Boolean))].sort();
       opcoes = { ufs: unicos('uf'), cidades: unicos('cidade'), bairros: unicos('bairro') };
     } catch (e) { /* sem migração de endereço, filtros de lugar ficam vazios */ }
-    return res.json({ projetos: r.rows.map(semEnderecoExato), opcoes });
+    return res.json({ projetos: r.rows.map((p) => { const limpo = semEnderecoExato(p); if (p.afinidade !== undefined) limpo.afinidade = p.afinidade; return limpo; }), opcoes, busca_inteligente: buscaInteligente });
   } catch (err) {
     console.error('[projects list]', err.message);
     return res.status(500).json({ erro: 'Erro ao listar os projetos.' });
@@ -535,6 +561,7 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
     }
     if (imagemPath && !projeto.imagem_path) apagarArquivoImagem(imagemPath);
     await classificarProjeto(projeto.id, parseItensFormulario(habilidades_necessarias), parseItensFormulario(recursos_necessarios));
+    garantirEmbeddingProjeto(db, projeto).catch(() => {});
     return res.status(201).json({ projeto });
   } catch (err) {
     apagarArquivoImagem(imagemPath);
@@ -726,6 +753,7 @@ router.put('/:id', autenticar, receberImagem, async (req, res) => {
       habilidades_necessarias === undefined ? null : parseItensFormulario(habilidades_necessarias),
       recursos_necessarios === undefined ? null : parseItensFormulario(recursos_necessarios)
     );
+    garantirEmbeddingProjeto(db, atualizado).catch(() => {});
     return res.json({ projeto: atualizado });
   } catch (err) {
     if (req.file) apagarArquivoImagem(req.file.filename);
