@@ -43,11 +43,6 @@
     <div class="barra-salvar"><button type="submit" id="btn-salvar-perfil" disabled>Salvar alterações</button><span class="aviso-alteracoes" data-aviso-alteracoes></span></div>
   </form>
 
-  <div class="card">
-    <h2>Classificação CBO das minhas habilidades</h2>
-    <p class="muted">Sugestão automática segundo a Classificação Brasileira de Ocupações (CBO). O código ajuda a plataforma a recomendar projetos que precisam de você: código igual ao do projeto vale mais, família parecida também conta, e habilidade sem código continua valendo pela palavra. Confira cada sugestão e corrija se preciso.</p>
-    <div id="classificacoes-cbo"><p class="muted">Carregando…</p></div>
-  </div>
 
   <div class="card">
     <h2>Meus consentimentos</h2>
@@ -111,65 +106,8 @@ async function carregar() {
     '<span>' + escapeHtml(ROTULOS[c.tipo_consentimento] || c.tipo_consentimento) +
     ' <span class="muted">(' + formatarData(c.data_consentimento) + ' · v' + escapeHtml(c.versao_politica) + ')</span></span></label>'
   ).join('');
-  renderizarCBO(eu.classificacoes || []);
   // Base do vigia: o que acabou de ser carregado não é alteração.
   vigiaPerfil.registrarBase();
-}
-
-const ROTULO_ORIGEM_CBO = {
-  mapa: 'sugerido pelo mapa',
-  ia: 'sugerido por IA',
-  manual: 'informado por você',
-};
-
-function renderizarCBO(classificacoes) {
-  const el = document.getElementById('classificacoes-cbo');
-  if (!classificacoes.length) {
-    el.innerHTML = '<p class="muted">Nenhuma habilidade cadastrada ainda. Salve o perfil com o que você sabe fazer para ver a sugestão de CBO aqui.</p>';
-    return;
-  }
-  el.innerHTML = classificacoes.map((c) => {
-    const codigo = c.cbo_codigo
-      ? 'CBO ' + escapeHtml(c.cbo_codigo) + ' · ' + escapeHtml(c.cbo_titulo || '')
-      : 'sem correspondência na CBO';
-    const origem = c.origem_classificacao
-      ? ' (' + (ROTULO_ORIGEM_CBO[c.origem_classificacao] || c.origem_classificacao) + ')'
-      : '';
-    const confirmado = c.confirmado ? ' ✓ confirmado' : '';
-    return '<p><strong>' + escapeHtml(c.texto_original) + '</strong><br>' +
-      escapeHtml(codigo) + escapeHtml(origem) + escapeHtml(confirmado) + '<br>' +
-      '<button type="button" class="secundario" onclick="confirmarCBO(' + c.id + ')">Confirmar</button> ' +
-      '<button type="button" class="secundario" onclick="corrigirCBO(' + c.id + ', \'' +
-      escapeHtml(c.cbo_codigo || '') + '\', \'' + escapeHtml(c.cbo_titulo || '') + '\')">Corrigir</button></p>';
-  }).join('');
-}
-
-async function confirmarCBO(id) {
-  mostrarErro('erro', '');
-  try {
-    await api('/users/me/cbo/' + id, { method: 'PUT', body: JSON.stringify({ confirmado: true }) });
-    document.getElementById('ok').textContent = 'Classificação CBO confirmada.';
-    carregar();
-  } catch (e) { mostrarErro('erro', e.message); }
-}
-
-async function corrigirCBO(id, codigoAtual, tituloAtual) {
-  const codigo = prompt('Código CBO (formato 9999-99, ex.: 7152-10). Deixe em branco para remover:', codigoAtual || '');
-  if (codigo === null) return;
-  let titulo = tituloAtual || '';
-  if (codigo.trim() !== '') {
-    titulo = prompt('Título da ocupação na CBO (ex.: Pedreiro):', tituloAtual || '');
-    if (titulo === null) return;
-  }
-  mostrarErro('erro', '');
-  try {
-    await api('/users/me/cbo/' + id, {
-      method: 'PUT',
-      body: JSON.stringify({ cbo_codigo: codigo.trim(), cbo_titulo: titulo.trim() }),
-    });
-    document.getElementById('ok').textContent = 'Classificação CBO corrigida.';
-    carregar();
-  } catch (e) { mostrarErro('erro', e.message); }
 }
 
 async function alterarConsentimento(checkbox) {
