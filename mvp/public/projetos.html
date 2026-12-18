@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Projetos — Plataforma Prosperidade</title>
+  <title>Consultar projetos — Plataforma Prosperidade</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
 </head>
@@ -15,11 +15,21 @@
   </div>
 </header>
 <main>
-  <h1>Projetos ativos</h1>
+  <h1>Consultar projetos</h1>
+  <p class="muted">Todos os projetos ativos. Use os filtros para encontrar o que procura — aprender, participar ou conhecer o que acontece perto de você.</p>
   <form id="form-busca" class="card">
     <label for="q">Buscar por título ou descrição</label>
     <input id="q" type="text" placeholder="Ex.: horta, feijoada, revitalizar">
+    <label for="filtro-habilidade">Habilidade necessária</label>
+    <input id="filtro-habilidade" type="text" placeholder="Ex.: costura, pedreiro, música">
+    <label for="filtro-uf">Estado</label>
+    <select id="filtro-uf"><option value="">Todos</option></select>
+    <label for="filtro-cidade">Cidade</label>
+    <select id="filtro-cidade"><option value="">Todas</option></select>
+    <label for="filtro-bairro">Bairro</label>
+    <select id="filtro-bairro"><option value="">Todos</option></select>
     <button type="submit">Buscar</button>
+    <button type="button" class="secundario" id="limpar-filtros">Limpar filtros</button>
     <a class="btn secundario" href="/novo-projeto.html">Criar projeto</a>
   </form>
   <p id="erro" class="erro"></p>
@@ -29,15 +39,39 @@
 <script src="/app.js"></script>
 <script src="/voz.js"></script>
 <script>
-async function listar(q) {
+function preencherSelect(id, valores, selecionado) {
+  const sel = document.getElementById(id);
+  const atual = selecionado !== undefined ? selecionado : sel.value;
+  const rotulo = sel.options[0] ? sel.options[0].textContent : 'Todos';
+  sel.innerHTML = '<option value="">' + rotulo + '</option>' +
+    valores.map((v) => '<option value="' + escapeHtml(v) + '">' + escapeHtml(v) + '</option>').join('');
+  sel.value = valores.includes(atual) ? atual : '';
+}
+
+async function listar() {
   const area = document.getElementById('lista');
   mostrarErro('erro', '');
   area.innerHTML = '<p class="muted">Carregando…</p>';
+  const params = new URLSearchParams();
+  const q = document.getElementById('q').value.trim();
+  const habilidade = document.getElementById('filtro-habilidade').value.trim();
+  const uf = document.getElementById('filtro-uf').value;
+  const cidade = document.getElementById('filtro-cidade').value;
+  const bairro = document.getElementById('filtro-bairro').value;
+  if (q) params.set('q', q);
+  if (habilidade) params.set('habilidade', habilidade);
+  if (uf) params.set('uf', uf);
+  if (cidade) params.set('cidade', cidade);
+  if (bairro) params.set('bairro', bairro);
   try {
-    const caminho = q ? '/projects?q=' + encodeURIComponent(q) : '/projects';
-    const { projetos } = await api(caminho);
+    const { projetos, opcoes } = await api('/projects' + (params.toString() ? '?' + params.toString() : ''));
+    if (opcoes) {
+      preencherSelect('filtro-uf', opcoes.ufs || []);
+      preencherSelect('filtro-cidade', opcoes.cidades || []);
+      preencherSelect('filtro-bairro', opcoes.bairros || []);
+    }
     if (!projetos.length) {
-      area.innerHTML = '<p class="muted">Nenhum projeto encontrado.</p>';
+      area.innerHTML = '<p class="muted">Nenhum projeto encontrado com esses filtros. Tente limpar os filtros para ver todos.</p>';
       return;
     }
     area.innerHTML = projetos.map((p) =>
@@ -56,10 +90,33 @@ async function listar(q) {
 
 document.getElementById('form-busca').addEventListener('submit', (e) => {
   e.preventDefault();
-  listar(document.getElementById('q').value.trim());
+  listar();
+});
+['filtro-uf', 'filtro-cidade', 'filtro-bairro'].forEach((id) =>
+  document.getElementById(id).addEventListener('change', listar));
+document.getElementById('limpar-filtros').addEventListener('click', () => {
+  document.getElementById('q').value = '';
+  document.getElementById('filtro-habilidade').value = '';
+  document.getElementById('filtro-uf').value = '';
+  document.getElementById('filtro-cidade').value = '';
+  document.getElementById('filtro-bairro').value = '';
+  listar();
 });
 
-listar('');
+// Abre filtrado pela cidade da pessoa (se logada e com cidade no perfil);
+// limpar os filtros mostra todos.
+(async () => {
+  await listar();
+  if (!estaLogado()) return;
+  try {
+    const { usuario } = await api('/users/me');
+    if (usuario && usuario.cidade) {
+      const sel = document.getElementById('filtro-cidade');
+      const opcao = [...sel.options].find((o) => o.value.toLowerCase() === usuario.cidade.toLowerCase());
+      if (opcao) { sel.value = opcao.value; listar(); }
+    }
+  } catch (e) { /* sem perfil, lista geral */ }
+})();
 </script>
 </body>
 </html>

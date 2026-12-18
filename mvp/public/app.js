@@ -75,7 +75,7 @@ function montarCabecalho() {
   if (estaLogado()) {
     nav.innerHTML =
       '<a href="/index.html">Início</a>' +
-      '<a href="/projetos.html">Projetos</a>' +
+      '<a href="/projetos.html"><span class="rotulo-longo">Consultar projetos</span><span class="rotulo-curto">Consultar</span></a>' +
       // Rótulo curto só no celular (CSS troca): com os cinco itens
       // numa linha só, "Criar projeto"/"Meu perfil" não cabiam e o
       // Sair caía sozinho na linha de baixo (13 dez 2026).
@@ -87,7 +87,7 @@ function montarCabecalho() {
   } else {
     nav.innerHTML =
       '<a href="/index.html">Início</a>' +
-      '<a href="/projetos.html">Projetos</a>' +
+      '<a href="/projetos.html">Consultar projetos</a>' +
       '<a href="/login.html">Entrar</a>' +
       '<a href="/cadastro.html">Cadastrar</a>';
   }

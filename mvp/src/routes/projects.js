@@ -220,20 +220,48 @@ async function ehParticipanteOuDono(projetoId, usuarioId) {
 }
 
 // GET /api/projects — lista pública, só ativos; ?q= busca por título/descrição.
+// Consultar projetos (17 dez 2026): lista geral com filtros — texto
+// (título/descrição), UF, cidade, bairro e habilidade necessária.
+// Recomendados é a porta de quem oferece; esta é a de quem procura.
 router.get('/', async (req, res) => {
   const q = (req.query.q || '').trim();
+  const uf = (req.query.uf || '').trim();
+  const cidade = (req.query.cidade || '').trim();
+  const bairro = (req.query.bairro || '').trim();
+  const habilidade = (req.query.habilidade || '').trim();
   try {
     let sql = `SELECT p.*, u.nome AS dono_nome FROM projetos p
                JOIN usuarios u ON u.id = p.dono_id
                WHERE p.status = 'ativo'`;
     const params = [];
+    const cond = (trecho, valor) => {
+      params.push(valor);
+      sql += trecho.replace('?', '$' + params.length);
+    };
     if (q) {
       params.push(`%${q}%`);
-      sql += ` AND (p.titulo ILIKE $1 OR p.descricao ILIKE $1)`;
+      sql += ` AND (p.titulo ILIKE $${params.length} OR p.descricao ILIKE $${params.length})`;
+    }
+    if (uf) cond(' AND p.uf ILIKE ?', uf);
+    if (cidade) cond(' AND p.cidade ILIKE ?', cidade);
+    if (bairro) cond(' AND p.bairro ILIKE ?', bairro);
+    if (habilidade) {
+      cond(` AND EXISTS (SELECT 1 FROM unnest(COALESCE(p.habilidades_necessarias, '{}')) h
+                         WHERE h ILIKE ?)`, `%${habilidade}%`);
     }
     sql += ' ORDER BY p.criado_em DESC';
     const r = await db.query(sql, params);
-    return res.json({ projetos: r.rows.map(semEnderecoExato) });
+    // Opções dos filtros, a partir dos projetos ativos (sem endereço exato).
+    let opcoes = { ufs: [], cidades: [], bairros: [] };
+    try {
+      const o = await db.query(
+        `SELECT DISTINCT uf, cidade, bairro FROM projetos
+         WHERE status = 'ativo' AND (uf IS NOT NULL OR cidade IS NOT NULL)`
+      );
+      const unicos = (campo) => [...new Set(o.rows.map((x) => x[campo]).filter(Boolean))].sort();
+      opcoes = { ufs: unicos('uf'), cidades: unicos('cidade'), bairros: unicos('bairro') };
+    } catch (e) { /* sem migração de endereço, filtros de lugar ficam vazios */ }
+    return res.json({ projetos: r.rows.map(semEnderecoExato), opcoes });
   } catch (err) {
     console.error('[projects list]', err.message);
     return res.status(500).json({ erro: 'Erro ao listar os projetos.' });
