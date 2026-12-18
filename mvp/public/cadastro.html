@@ -152,6 +152,14 @@ function validarCadastro() {
   document.getElementById(id).addEventListener('input', validarCadastro));
 chkTermo.addEventListener('change', () => {
   validarCadastro();
+  if (!chkTermo.checked) {
+    // Desmarcou o Termo: o Google volta a ficar visível e desabilitado.
+    googleMontado = false;
+    document.getElementById('google-login').innerHTML =
+      '<button type="button" class="secundario" disabled>Entrar com o Google</button>' +
+      '<p class="ajuda">Marque o aceite do Termo de Uso acima para liberar a entrada com o Google.</p>';
+    return;
+  }
   if (chkTermo.checked && !googleMontado) {
     googleMontado = true;
     ativarLoginGoogle({
