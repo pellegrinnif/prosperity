@@ -80,6 +80,7 @@ async function listar() {
       '<p class="muted">' + escapeHtml(p.descricao) + '</p>' +
       '<p class="muted">' + escapeHtml(p.localizacao_texto || '') + ' · por ' + escapeHtml(p.dono_nome || '') +
       (p.afinidade !== undefined ? ' · afinidade com a sua busca: ' + Math.round(p.afinidade * 100) + '%' : '') + '</p>' +
+      (p.contato_interessados ? '<p>📬 Contato: ' + escapeHtml(p.contato_interessados) + '</p>' : '') +
       '<p>' + (p.habilidades_necessarias || []).map((h) => '<span class="tag">' + escapeHtml(h) + '</span>').join('') + '</p>' +
       '</li>'
     ).join('');

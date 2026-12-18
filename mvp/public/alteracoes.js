@@ -37,7 +37,10 @@ function vigiarAlteracoes(formulario, botao, obterEstado) {
 
   function verificar() {
     if (base === null) return;
-    botao.disabled = !estadoAlterado(base, obterEstado());
+    const alterado = estadoAlterado(base, obterEstado());
+    botao.disabled = !alterado;
+    const aviso = formulario.querySelector ? formulario.querySelector('[data-aviso-alteracoes]') : null;
+    if (aviso) aviso.textContent = alterado ? 'Você tem alterações não salvas.' : '✓ Tudo salvo.';
   }
 
   function registrarBase() {

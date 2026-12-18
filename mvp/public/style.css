@@ -705,3 +705,12 @@ button.bloco-itens-voz {
 /* Meus Projetos: dono x participante (16 dez 2026) */
 .tag-dono { background: var(--verde-escuro); color: var(--branco); }
 .tag-participante { background: var(--ambar-botao); color: var(--branco); }
+
+/* Salvar sempre visível (clareza, 18 dez 2026): barra fixa no rodapé
+   da tela de edição, com aviso de alterações não salvas. */
+.barra-salvar {
+  position: sticky; bottom: 0; background: var(--fundo, #fff);
+  padding: 0.6rem 0; margin-top: 1rem; border-top: 1px solid #ddd;
+  display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap;
+}
+.aviso-alteracoes { color: #9a5b00; font-weight: 600; }

@@ -17,6 +17,7 @@
 </header>
 <main>
   <h1>Criar minha conta</h1>
+  <p class="muted">Isto cria só a sua conta de usuário. Projeto você cria depois, se quiser — são coisas separadas.</p>
 
   <div class="card boas-vindas">
     <h2>Boas-vindas à Plataforma do Projeto Prosperidade 🌱</h2>
@@ -26,6 +27,7 @@
   <form id="form-cadastro" class="card">
     <p id="erro" class="erro"></p>
 
+    <h2>Primeiro passo: criar sua conta</h2>
     <label for="nome">Nome completo *</label>
     <p class="ajuda">É assim que você aparece para as pessoas dos projetos.</p>
     <input id="nome" type="text" required>
@@ -42,6 +44,16 @@
     <p class="ajuda">Só se você quiser facilitar o contato com os projetos.</p>
     <input id="telefone" type="text" placeholder="(17) 99999-0000">
 
+
+    <div id="google-cadastro" style="display:none">
+      <p class="muted" style="text-align:center">ou crie a conta com o Google — marque o aceite do Termo de Uso no fim da página para liberar</p>
+      <div id="google-login"></div>
+    </div>
+
+    <h2>Segundo passo (opcional): conte o que você sabe fazer</h2>
+    <p>Informar suas <strong>habilidades, recursos e endereço</strong> é o que permite à plataforma recomendar <strong>projetos próximos de você</strong> que precisam exatamente disso — é assim que o encontro acontece. Se você só quer consultar projetos por enquanto, pode pular este passo e completar depois, no seu perfil.</p>
+    <h3>Onde você mora</h3>
+    <p class="ajuda">Só o bairro e a cidade aparecem para as outras pessoas — nunca o endereço exato.</p>
     <div id="endereco"></div>
 
     <label for="habilidades">O que você sabe e gosta de fazer</label>
@@ -77,10 +89,6 @@
     </label>
     <p class="muted">Ao criar a conta, você também concorda com a <a href="/politica-de-privacidade.html" target="_blank">Política de Privacidade</a>.</p>
 
-    <div id="google-cadastro" style="display:none">
-      <p class="muted" style="text-align:center">ou crie a conta com o Google — o aceite do Termo marcado acima vale para ela também</p>
-      <div id="google-login"></div>
-    </div>
 
     <button type="submit" id="btn-cadastrar" disabled>Criar minha conta</button>
     <p class="muted">Já tem conta? <a href="/login.html">Entrar</a></p>

@@ -514,7 +514,7 @@ router.get('/mine', autenticar, async (req, res) => {
 // (JPG/PNG/WebP até 5 MB). Nos dois casos classifica habilidades (CBO) e
 // recursos (categorias) para o match graduado.
 router.post('/', autenticar, receberImagem, async (req, res) => {
-  const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto, endereco_texto, bairro, cidade, uf } = req.body || {};
+  const { titulo, descricao, localizacao_texto, latitude, longitude, habilidades_necessarias, recursos_necessarios, habilidades_necessarias_texto, recursos_necessarios_texto, endereco_texto, bairro, cidade, uf, contato_interessados } = req.body || {};
   if (!titulo || !descricao) {
     if (req.file) apagarArquivoImagem(req.file.filename);
     return res.status(400).json({ erro: 'Título e descrição são obrigatórios.' });
@@ -561,6 +561,13 @@ router.post('/', autenticar, receberImagem, async (req, res) => {
     }
     if (imagemPath && !projeto.imagem_path) apagarArquivoImagem(imagemPath);
     await classificarProjeto(projeto.id, parseItensFormulario(habilidades_necessarias), parseItensFormulario(recursos_necessarios));
+    if (contato_interessados) {
+      try {
+        await db.query('UPDATE projetos SET contato_interessados = $1 WHERE id = $2',
+          [String(contato_interessados).slice(0, 300), projeto.id]);
+        projeto.contato_interessados = String(contato_interessados).slice(0, 300);
+      } catch (e) { /* migração do contato ainda não aplicada */ }
+    }
     garantirEmbeddingProjeto(db, projeto).catch(() => {});
     return res.status(201).json({ projeto });
   } catch (err) {

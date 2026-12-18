@@ -23,6 +23,9 @@
     <input id="titulo" type="text" required>
     <label for="descricao">Descrição *</label>
     <textarea id="descricao" required></textarea>
+    <label for="contato">Contato para interessados (opcional)</label>
+    <p class="ajuda">Como quem procura o seu projeto pode falar com você — e-mail, telefone/WhatsApp ou o que preferir. Aparece na consulta de projetos. Se deixar vazio, o contato é só pela plataforma, pedindo para participar.</p>
+    <input id="contato" type="text" placeholder="Ex.: WhatsApp (17) 99999-0000">
     <label for="imagem">Imagem do projeto (opcional — JPG, PNG ou WebP, até 5 MB)</label>
     <input id="imagem" type="file" accept="image/jpeg,image/png,image/webp">
     <img id="previa-imagem" class="previa-imagem" alt="Prévia da imagem escolhida" style="display:none">
@@ -74,6 +77,7 @@ document.getElementById('form-projeto').addEventListener('submit', async (e) => 
     const dados = new FormData();
     dados.append('titulo', document.getElementById('titulo').value.trim());
     dados.append('descricao', document.getElementById('descricao').value.trim());
+    dados.append('contato_interessados', document.getElementById('contato').value.trim());
     if (endereco.localizacao_texto) dados.append('localizacao_texto', endereco.localizacao_texto);
     if (endereco.endereco_texto) dados.append('endereco_texto', endereco.endereco_texto);
     if (endereco.bairro) dados.append('bairro', endereco.bairro);

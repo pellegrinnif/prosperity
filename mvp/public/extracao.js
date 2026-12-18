@@ -73,7 +73,7 @@ function ativarBlocoItens({ campoId, tipo, exemplo, permitirRemoto }) {
   botaoVoz.className = 'secundario voz-btn bloco-itens-voz';
   configurarBotaoVoz(botaoVoz, campo, {
     tituloFalar: 'Ditar por voz — o texto cai na caixa',
-    tituloGravar: 'Gravar a voz para transcrever — o texto cai na caixa',
+    tituloGravar: 'Falar para transcrever — o texto cai na caixa',
   });
   botaoVoz.addEventListener('click', () => ouvirPara(campo, botaoVoz));
   linha.appendChild(botaoVoz);

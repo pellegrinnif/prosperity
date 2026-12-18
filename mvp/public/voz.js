@@ -227,7 +227,7 @@ function rotuloBotaoFalar(campo) {
 }
 
 function rotuloBotaoGravar(campo) {
-  return ehCampoDeLista(campo) ? '🎙 Gravar item' : '🎙 Gravar';
+  return ehCampoDeLista(campo) ? '🎙 Falar item' : '🎙 Falar';
 }
 
 function temReconhecimentoDeVoz() {
@@ -268,7 +268,7 @@ function mudarParaModoGravacao(campo, botao) {
   botao.textContent = rotuloBotaoGravar(campo);
   botao.classList.remove('ouvindo');
   botao.disabled = false;
-  botao.title = 'Gravar a voz para transcrever (o ditado deste navegador não funciona aqui)';
+  botao.title = 'Falar para transcrever (o ditado deste navegador não funciona aqui)';
 }
 
 // Todos os botões de voz da tela (campos comuns e caixa do bloco único),

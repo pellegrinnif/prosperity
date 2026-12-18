@@ -130,7 +130,7 @@ assert.strictEqual(campos[0].value, 'eu sei pintar e fazer alvenaria, também co
 assert.ok(campos[0].eventos.includes('pp-texto-falado'),
   'texto falado deve disparar pp-texto-falado (gatilho da organização automática)');
 assert.strictEqual(sandbox.rotuloBotaoFalar(campos[0]), '🎙 Falar');
-assert.strictEqual(sandbox.rotuloBotaoGravar(campos[0]), '🎙 Gravar');
+assert.strictEqual(sandbox.rotuloBotaoGravar(campos[0]), '🎙 Falar');
 
 // 3. Campo de lista vazio: "pedreiro, pintor" ditado vira duas linhas.
 ditar(campos[1], 'pedreiro, pintor');
@@ -254,7 +254,7 @@ const vozesPtBR = [{ lang: 'en-US' }, { lang: 'pt-BR' }];
     'enquanto detecta o Brave, o botão nasce neutro (sem piscar Falar→Gravar)');
   assert.strictEqual(braveNav.botaoVoz.disabled, true, 'botão neutro nasce desabilitado');
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
-  assert.strictEqual(braveNav.botaoVoz.textContent, '🎙 Gravar', 'no Brave o botão nasce Gravar');
+  assert.strictEqual(braveNav.botaoVoz.textContent, '🎙 Falar', 'no Brave o botão nasce Gravar');
   assert.strictEqual(braveNav.botaoVoz.dataset.modo, 'gravacao');
   assert.strictEqual(braveNav.botaoVoz.disabled, false);
   assert.strictEqual(braveNav.botaoOuvirItens.disabled, true, 'Ouvir os itens desabilitado no Brave');
@@ -274,7 +274,7 @@ const vozesPtBR = [{ lang: 'en-US' }, { lang: 'pt-BR' }];
     vozes: vozesPtBR,
     registro: { 'prosperidade-ditado-falhou': '1', 'prosperidade-ouvir-falhou': '1' },
   });
-  assert.strictEqual(registroNav.botaoVoz.textContent, '🎙 Gravar', 'com registro de falha nasce Gravar');
+  assert.strictEqual(registroNav.botaoVoz.textContent, '🎙 Falar', 'com registro de falha nasce Gravar');
   assert.strictEqual(registroNav.botaoVoz.dataset.modo, 'gravacao');
   assert.strictEqual(registroNav.botaoOuvirItens.disabled, true, 'com registro de falha o Ouvir desabilita');
   assert.ok(registroNav.botaoOuvirItens.textContent.includes('indisponível neste navegador'));
@@ -291,7 +291,7 @@ const vozesPtBR = [{ lang: 'en-US' }, { lang: 'pt-BR' }];
   chromeNav.botaoVoz.click();
   assert.strictEqual(chromeNav.instancias.length, 1, 'no Chrome o ditado é tentado');
   chromeNav.instancias[0].onerror({ error: 'network' });
-  assert.strictEqual(chromeNav.botaoVoz.textContent, '🎙 Gravar', 'após a falha vira Gravar');
+  assert.strictEqual(chromeNav.botaoVoz.textContent, '🎙 Falar', 'após a falha vira Gravar');
   assert.strictEqual(chromeNav.sb.localStorage.getItem('prosperidade-ditado-falhou'), '1',
     'a falha fica registrada neste navegador');
 

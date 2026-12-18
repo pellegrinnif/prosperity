@@ -108,7 +108,7 @@
       <label for="nova-mensagem">Mensagem</label>
       <textarea id="nova-mensagem" rows="2" data-sem-voz="1" placeholder="Escreva sua mensagem…"></textarea>
       <div class="chat-acoes" id="chat-acoes">
-        <button type="button" class="secundario botao-icone" id="btn-gravar" aria-label="Gravar mensagem de voz">🎙 Gravar voz</button>
+        <button type="button" class="secundario botao-icone" id="btn-gravar" aria-label="Mensagem de voz">🎙 Mensagem de voz</button>
         <div class="anexar-wrap">
           <button type="button" class="secundario botao-icone" id="btn-anexar" aria-label="Anexar" aria-haspopup="true" aria-expanded="false">📎 Anexar</button>
           <div class="anexar-menu" id="anexar-menu" role="menu" style="display:none">
@@ -220,6 +220,7 @@ async function carregar() {
       '<div class="card">' + imgProjeto(projeto, 'img-projeto img-projeto-detalhe') +
       '<h1>' + escapeHtml(projeto.titulo) + '</h1>' +
       '<p>' + escapeHtml(projeto.descricao) + ' ' + botaoOuvir(projeto.titulo + '. ' + projeto.descricao) + '</p>' +
+      (projeto.contato_interessados ? '<p>📬 Contato para interessados: ' + escapeHtml(projeto.contato_interessados) + '</p>' : '') +
       '<p class="muted">' + escapeHtml(projeto.localizacao_texto || '') + ' · Status: ' + escapeHtml(projeto.status) + '</p>' +
       '<p><strong>Dono:</strong> ' + escapeHtml(projeto.dono_nome) + '</p>' +
       '<p><strong>Habilidades necessárias:</strong> ' + (projeto.habilidades_necessarias || []).map((h) => '<span class="tag">' + escapeHtml(h) + '</span>').join('') + '</p>' +
@@ -695,7 +696,7 @@ let temporizadorGravacao = null;
 function pararTemporizador() {
   if (temporizadorGravacao) { clearInterval(temporizadorGravacao); temporizadorGravacao = null; }
   document.getElementById('gravando').style.display = 'none';
-  document.getElementById('btn-gravar').textContent = '🎙 Gravar voz';
+  document.getElementById('btn-gravar').textContent = '🎙 Mensagem de voz';
 }
 
 document.getElementById('btn-gravar').addEventListener('click', async () => {
