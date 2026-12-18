@@ -402,7 +402,7 @@ router.get('/recommended', autenticar, async (req, res) => {
               texto_norm: (p.recursos_necessarios_norm || [])[i] || null,
               categoria: null,
             }));
-        const { score, motivo, itens_em_comum, itens_remotos_em_comum } = pontuarMatch(
+        const { score, motivo, itens_em_comum, itens_remotos_em_comum, tem_correspondencia_forte } = pontuarMatch(
           { habilidades: minhasHabilidades, recursos: meusRecursos },
           { habilidades: habProjeto, recursos: recProjeto }
         );
@@ -416,6 +416,7 @@ router.get('/recommended', autenticar, async (req, res) => {
           motivo,
           itens_em_comum,
           itens_remotos_em_comum,
+          _forte: tem_correspondencia_forte,
           // À distância: entrou pelo item remoto, fora do raio de 1 km.
           a_distancia: !local && itens_remotos_em_comum.length > 0,
           _local: local,
@@ -423,11 +424,11 @@ router.get('/recommended', autenticar, async (req, res) => {
       })
       // Projeto distante só aparece se algum par casado é remoto;
       // match apenas presencial fora do raio não entra.
-      .filter((r) => r.score > 0 && (r._local || r.itens_remotos_em_comum.length > 0))
+      .filter((r) => r._forte && (r._local || r.itens_remotos_em_comum.length > 0))
       .sort((a, b) => b.score - a.score
         || Number(b._local) - Number(a._local)
         || (a.distancia_km ?? Infinity) - (b.distancia_km ?? Infinity))
-      .map(({ _local, ...resto }) => resto);
+      .map(({ _local, _forte, ...resto }) => resto);
     return res.json({ recomendados });
   } catch (err) {
     console.error('[projects recommended]', err.message);

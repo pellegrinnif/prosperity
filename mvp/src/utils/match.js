@@ -218,6 +218,12 @@ function pontuarMatch(usuario, projeto) {
 
   return {
     score,
+    // Correspondência forte: qualquer par que não seja só "mesma
+    // categoria de recurso". Categoria sozinha (ex.: agulhas/linhas em
+    // Materiais casando com qualquer projeto que peça materiais) não
+    // basta para recomendar — relato do Fernando em 17 dez 2026, perfil
+    // da Miriam recebendo todos os projetos próximos.
+    tem_correspondencia_forte: pares.some((par) => par.tipo !== 'categoria'),
     motivo,
     itens_em_comum: pares.map((p) => p.itemProjeto.texto),
     itens_remotos_em_comum: pares.filter((p) => p.itemProjeto.remoto).map((p) => p.itemProjeto.texto),
