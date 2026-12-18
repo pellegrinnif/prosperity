@@ -56,11 +56,16 @@
     <p class="ajuda">Guarde bem: é a chave da sua conta.</p>
     <input id="senha" type="password" required minlength="6">
 
+
+    <label class="consentimento">
+      <input type="checkbox" id="c-termo_uso">
+      <span><strong>Aceito o Termo de Uso *</strong> — leia o <a href="/termo-de-uso.html" target="_blank">Termo de Uso</a>. Obrigatório para criar a conta.</span>
+    </label>
     <div id="google-cadastro">
       <p class="muted" style="text-align:center">ou crie a conta com o Google, sem senha na plataforma</p>
       <div id="google-login">
-        <button type="button" class="secundario" id="btn-google-aguardando">Entrar com o Google</button>
-        <p class="ajuda" id="aviso-google">Para usar o Google, marque o aceite do Termo de Uso no fim da página.</p>
+        <button type="button" class="secundario" id="btn-google-aguardando" disabled>Entrar com o Google</button>
+        <p class="ajuda">Marque o aceite do Termo de Uso acima para liberar a entrada com o Google.</p>
       </div>
     </div>
 
@@ -89,11 +94,7 @@
     </section>
 
     <h3>Consentimentos</h3>
-    <p class="muted">Cada consentimento é independente e pode ser alterado depois, no seu perfil. O aceite do Termo de Uso é obrigatório: ele libera o botão Criar minha conta e a entrada com o Google.</p>
-    <label class="consentimento">
-      <input type="checkbox" id="c-termo_uso">
-      <span><strong>Aceito o Termo de Uso *</strong> — leia o <a href="/termo-de-uso.html" target="_blank">Termo de Uso</a>. Obrigatório para criar a conta.</span>
-    </label>
+    <p class="muted">Cada consentimento é independente e pode ser alterado depois, no seu perfil. O aceite do Termo de Uso, no primeiro passo, é obrigatório para criar a conta.</p>
 
     <label class="consentimento">
       <input type="checkbox" id="c-localizacao">
@@ -139,14 +140,20 @@ const campoEndereco = ativarCampoEndereco({
 // O botão do Google segue a mesma regra: só aparece (e só é montado)
 // depois do aceite, e o servidor exige o mesmo aceite ao criar conta nova.
 const chkTermo = document.getElementById('c-termo_uso');
-document.getElementById('btn-google-aguardando').addEventListener('click', () => {
-  chkTermo.scrollIntoView({ behavior: 'smooth', block: 'center' });
   chkTermo.focus();
 });
 const btn = document.getElementById('btn-cadastrar');
 let googleMontado = false;
+function validarCadastro() {
+  const nome = document.getElementById('nome').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const senha = document.getElementById('senha').value;
+  btn.disabled = !(chkTermo.checked && nome && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && senha.length >= 6);
+}
+['nome', 'email', 'senha'].forEach((id) =>
+  document.getElementById(id).addEventListener('input', validarCadastro));
 chkTermo.addEventListener('change', () => {
-  btn.disabled = !chkTermo.checked;
+  validarCadastro();
   if (chkTermo.checked && !googleMontado) {
     googleMontado = true;
     ativarLoginGoogle({
