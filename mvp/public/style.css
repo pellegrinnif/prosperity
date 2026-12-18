@@ -714,3 +714,10 @@ button.bloco-itens-voz {
   display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap;
 }
 .aviso-alteracoes { color: #9a5b00; font-weight: 600; }
+
+/* Passos do cadastro em frames com fundos levemente distintos
+   (18 dez 2026): propósitos diferentes, percepção visual imediata. */
+.passo { border-radius: 14px; padding: 1rem 1.1rem; margin: 1rem 0; border: 1px solid #e2e2e2; }
+.passo-1 { background: #eef6ee; }
+.passo-2 { background: #fdf6e9; }
+.passo h2 { margin-top: 0.2rem; }
