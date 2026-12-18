@@ -18,6 +18,21 @@
 <main>
   <h1>Criar minha conta</h1>
   <p class="muted">Isto cria só a sua conta de usuário. Projeto você cria depois, se quiser — são coisas separadas.</p>
+  <div class="card">
+    <button type="button" class="secundario" id="btn-tutorial">▶ Ver como funciona (1 minuto)</button>
+    <div id="tutorial" style="display:none; margin-top:0.8rem">
+      <video controls playsinline preload="none" style="width:100%; max-width:420px; border-radius:12px" src="/tutoriais/tutorial1-cadastro.mp4"></video>
+      <p class="muted">Primeiro passo: criar sua conta (Google ou e-mail e senha). Segundo passo, opcional: contar o que você sabe fazer, seus recursos e onde mora — é isso que permite recomendar projetos próximos de você. Pode pular e completar depois, no seu perfil.</p>
+    </div>
+  </div>
+  <script>
+  document.getElementById('btn-tutorial').addEventListener('click', () => {
+    const area = document.getElementById('tutorial');
+    const abrir = area.style.display === 'none';
+    area.style.display = abrir ? '' : 'none';
+    if (abrir) area.querySelector('video').play().catch(() => {});
+  });
+  </script>
 
   <div class="card boas-vindas">
     <h2>Boas-vindas à Plataforma do Projeto Prosperidade 🌱</h2>
