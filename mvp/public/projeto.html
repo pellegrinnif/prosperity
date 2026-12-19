@@ -709,7 +709,7 @@ document.getElementById('btn-gravar').addEventListener('click', async () => {
   try {
     fluxo = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
-    alert('Permissão de microfone negada. Libere o microfone no navegador para gravar sua voz.');
+    alert(window.isSecureContext === false ? 'Neste endereço de teste (sem HTTPS), o navegador bloqueia o microfone por segurança. Na plataforma publicada, a voz vai funcionar. Por enquanto, você pode escrever a mensagem.' : 'Permissão de microfone negada. Libere o microfone no navegador para gravar sua voz.');
     return;
   }
   pedacosAudio = [];

@@ -320,7 +320,17 @@ function aoResolverDeteccao() {
   recalcularOuvir();
 }
 
+
+// Em endereço sem HTTPS (ex.: teste pelo IP local no celular), o navegador
+// bloqueia o microfone por segurança — não é permissão negada pela pessoa.
+// Na plataforma publicada com HTTPS, a voz funciona normalmente.
+function microfoneBloqueadoSemHttps() {
+  return typeof window !== 'undefined' && window.isSecureContext === false;
+}
+const AVISO_MIC_SEM_HTTPS = 'Neste endereço de teste (sem HTTPS), o navegador bloqueia o microfone por segurança — não é nada que você fez. Na plataforma publicada, a voz vai funcionar. Por enquanto, você pode digitar ou usar o microfone do teclado do celular dentro do campo de texto.';
+
 function ouvirPara(campo, botao) {
+  if (microfoneBloqueadoSemHttps()) { alert(AVISO_MIC_SEM_HTTPS); return; }
   if (botao && botao.dataset.modo === 'gravacao') { gravarPara(campo, botao); return; }
   const disponivel = ditadoDisponivel();
   if (disponivel === null) return; // detecção resolvendo; botão desabilitado
@@ -357,7 +367,9 @@ function ouvirPara(campo, botao) {
   };
   rec.onerror = (evento) => {
     if (evento.error === 'not-allowed') {
-      alert('Permissão de microfone negada. Libere o microfone no navegador para ditar por voz.');
+      encerrar();
+      alert(microfoneBloqueadoSemHttps() ? AVISO_MIC_SEM_HTTPS : 'Permissão de microfone negada. Libere o microfone no navegador para ditar por voz.');
+      return;
     } else if (evento.error === 'network' || evento.error === 'service-not-allowed') {
       // Ditado do navegador indisponível neste navegador (ex.: Brave):
       // registra a falha para as próximas visitas já nascerem no modo
@@ -391,6 +403,7 @@ function formatarTempoGravacao(segundos) {
 }
 
 async function gravarPara(campo, botao) {
+  if (microfoneBloqueadoSemHttps()) { alert(AVISO_MIC_SEM_HTTPS); return; }
   if (gravacaoAtiva) {
     if (gravacaoAtiva.botao === botao && gravacaoAtiva.gravador.state === 'recording') {
       gravacaoAtiva.gravador.stop();
